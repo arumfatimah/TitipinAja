@@ -1,43 +1,88 @@
 
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'api_service.dart';
+import 'pembayaran_page.dart';
 
-class EstimasiBiayaPage extends StatelessWidget {
+
+class EstimasiBiayaPage extends StatefulWidget {
   const EstimasiBiayaPage({
     super.key,
     required this.namaBarang,
-    required this.namaTempat,
+required this.kategori,
+required this.berat,
+required this.catatan,
+this.foto,
+required this.namaTempat,
     required this.ukuranSlot,
     required this.hargaPerHari,
     required this.jumlah,
     required this.tanggalMulai,
     required this.tanggalSelesai,
     required this.metodeSerah,
+    required this.customerLatitude,
+    required this.customerLongitude,
+   required this.storagePlaceId,
+required this.storageSlotId,
+required this.storageLatitude,
+required this.storageLongitude,
     this.jarakKm,
     this.alamatTempat,
   });
 
-  final String namaBarang;
-  final String namaTempat;
+ final String namaBarang;
+final String kategori;
+final String berat;
+final String catatan;
+final File? foto;
+final String namaTempat;
   final String ukuranSlot;
   final int hargaPerHari;
   final int jumlah;
   final DateTime tanggalMulai;
   final DateTime tanggalSelesai;
   final String metodeSerah;
+
+  final double? customerLatitude;
+  final double? customerLongitude;
+final int storagePlaceId;
+final int storageSlotId;
+final double storageLatitude;
+final double storageLongitude;
+
   final double? jarakKm;
   final String? alamatTempat;
 
+  @override
+  State<EstimasiBiayaPage> createState() =>
+      _EstimasiBiayaPageState();
+}
+
+class _EstimasiBiayaPageState extends State<EstimasiBiayaPage> {
+  double? jarakKm;
+  int? durasiMenit;
+  int? biayaKurirApi;
+
+  bool sedangMenghitung = false;
+  String? pesanError;
+
+  @override
+  void initState() {
+    super.initState();
+    jarakKm = widget.jarakKm;
+  }
+
   int get jumlahHari {
     final mulai = DateTime(
-      tanggalMulai.year,
-      tanggalMulai.month,
-      tanggalMulai.day,
+      widget.tanggalMulai.year,
+      widget.tanggalMulai.month,
+      widget.tanggalMulai.day,
     );
 
     final selesai = DateTime(
-      tanggalSelesai.year,
-      tanggalSelesai.month,
-      tanggalSelesai.day,
+      widget.tanggalSelesai.year,
+      widget.tanggalSelesai.month,
+      widget.tanggalSelesai.day,
     );
 
     return selesai.difference(mulai).inDays;
@@ -55,26 +100,25 @@ class EstimasiBiayaPage extends StatelessWidget {
     sisa %= 7;
 
     final biayaBulan =
-        bulan * 30 * hargaPerHari * 0.8;
+        bulan * 30 * widget.hargaPerHari * 0.8;
 
     final biayaMinggu =
-        minggu * 7 * hargaPerHari * 0.9;
+        minggu * 7 * widget.hargaPerHari * 0.9;
 
-    final biayaHarian = sisa * hargaPerHari;
+    final biayaHarian = sisa * widget.hargaPerHari;
 
     return ((biayaBulan + biayaMinggu + biayaHarian) *
-            jumlah)
+            widget.jumlah)
         .round();
   }
 
   int? get biayaKurir {
-    if (metodeSerah != 'courier') return 0;
+    if (widget.metodeSerah != 'courier') return 0;
 
-    if (jarakKm == null ||
-        jarakKm!.isNaN ||
-        jarakKm! < 0) {
-      return null;
-    }
+    if (jarakKm == null) return null;
+
+    // Gunakan tarif yang dikembalikan Laravel.
+    if (biayaKurirApi != null) return biayaKurirApi;
 
     if (jarakKm! <= 5) return 0;
 
@@ -114,194 +158,88 @@ class EstimasiBiayaPage extends StatelessWidget {
         '${tanggal.year}';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final durasiValid = jumlahHari > 0;
+  // Menghitung jarak rute jalan melalui Laravel API dan OSRM.
+  Future<void> hitungJarakOtomatis() async {
+    if (widget.customerLatitude == null ||
+        widget.customerLongitude == null) {
+      setState(() {
+        pesanError = 'Lokasi GPS pelanggan belum tersedia. '
+            'Silakan kembali dan tentukan lokasi pelanggan.';
+      });
+      return;
+    }
 
-    final jarakBelumAda =
-        metodeSerah == 'courier' && biayaKurir == null;
+    if (widget.storagePlaceId <= 0) {
+      setState(() {
+        pesanError = 'ID tempat penyimpanan tidak valid.';
+      });
+      return;
+    }
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF7F8FA),
-      appBar: AppBar(
-        title: const Text(
-          'Estimasi Biaya',
-          style: TextStyle(fontWeight: FontWeight.bold),
+    if (widget.customerLatitude! < -90 ||
+        widget.customerLatitude! > 90 ||
+        widget.customerLongitude! < -180 ||
+        widget.customerLongitude! > 180 ||
+        widget.storageLatitude < -90 ||
+        widget.storageLatitude > 90 ||
+        widget.storageLongitude < -180 ||
+        widget.storageLongitude > 180) {
+      setState(() {
+        pesanError = 'Koordinat lokasi tidak valid.';
+      });
+      return;
+    }
+
+    setState(() {
+      sedangMenghitung = true;
+      pesanError = null;
+    });
+
+    try {
+      final response = await ApiService.estimateCourier(
+        storagePlaceId: widget.storagePlaceId,
+        customerLatitude: widget.customerLatitude!,
+        customerLongitude: widget.customerLongitude!,
+      );
+
+      final data = response['data'];
+
+      if (data == null || data is! Map) {
+        throw Exception('Data estimasi dari server tidak valid.');
+      }
+
+      final jarak = (data['distance_km'] as num).toDouble();
+      final waktu = (data['duration_minutes'] as num).toInt();
+      final ongkir = (data['delivery_fee'] as num).toInt();
+
+      if (jarak < 0 || waktu < 0 || ongkir < 0) {
+        throw Exception('Hasil perhitungan dari server tidak valid.');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        jarakKm = jarak;
+        durasiMenit = waktu;
+        biayaKurirApi = ongkir;
+        sedangMenghitung = false;
+        pesanError = null;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Jarak dan ongkir berhasil dihitung!'),
+          backgroundColor: Color(0xFF16865B),
         ),
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF202124),
-        elevation: 0,
-      ),
-      body: SafeArea(
-        child: !durasiValid
-            ? const Center(
-                child: Text(
-                  'Tanggal selesai harus setelah tanggal mulai.',
-                ),
-              )
-            : ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  _panel(
-                    'Ringkasan Penitipan',
-                    [
-                      _baris('Nama barang', namaBarang),
-                      _baris('Tempat penyimpanan', namaTempat),
+      );
+    } catch (e) {
+      if (!mounted) return;
 
-                      if (alamatTempat != null &&
-                          alamatTempat!.isNotEmpty)
-                        _baris('Alamat', alamatTempat!),
-
-                      _baris('Ukuran slot', ukuranSlot),
-                      _baris('Jumlah barang', '$jumlah'),
-                      _baris(
-                        'Tanggal mulai',
-                        formatTanggal(tanggalMulai),
-                      ),
-                      _baris(
-                        'Tanggal selesai',
-                        formatTanggal(tanggalSelesai),
-                      ),
-                      _baris('Durasi', '$jumlahHari hari'),
-                      _baris(
-                        'Metode serah terima',
-                        metodeSerah == 'courier'
-                            ? 'Menggunakan kurir'
-                            : 'Antar sendiri',
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  _panel(
-                    'Rincian Biaya',
-                    [
-                      _baris(
-                        'Tarif slot per hari',
-                        '${rupiah(hargaPerHari)} × $jumlah',
-                      ),
-                      _baris(
-                        'Biaya penyimpanan',
-                        rupiah(biayaPenyimpanan),
-                      ),
-
-                      if (metodeSerah == 'courier') ...[
-                        _baris(
-                          'Jarak perkiraan',
-                          jarakKm == null
-                              ? 'Belum tersedia'
-                              : '${jarakKm!.toStringAsFixed(1)} km',
-                        ),
-                        _baris(
-                          'Biaya kurir',
-                          biayaKurir == null
-                              ? 'Belum dapat dihitung'
-                              : rupiah(biayaKurir!),
-                        ),
-                      ] else
-                        _baris(
-                          'Biaya antar sendiri',
-                          rupiah(0),
-                        ),
-
-                      const Divider(height: 28),
-
-                      Row(
-                        mainAxisAlignment:
-                            MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Total Estimasi',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          Text(
-                            jarakBelumAda
-                                ? 'Menunggu jarak'
-                                : rupiah(totalBiaya),
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF16865B),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-
-                  if (jarakBelumAda) ...[
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Jarak ke tempat penyimpanan belum tersedia. '
-                      'Biaya kurir belum bisa dihitung.',
-                      style: TextStyle(
-                        color: Colors.deepOrange,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 12),
-
-                  const Text(
-                    'Catatan: Diskon penyimpanan 20% berlaku '
-                    'untuk setiap 30 hari penuh dan 10% untuk '
-                    'setiap 7 hari penuh. Lima kilometer pertama '
-                    'kurir gratis. Setelah itu, km berbayar '
-                    'pertama Rp13.000 dan setiap km berikutnya '
-                    'Rp3.000.',
-                    style: TextStyle(
-                      color: Color(0xFF70757A),
-                      fontSize: 12,
-                      height: 1.5,
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  SizedBox(
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: jarakBelumAda
-                          ? null
-                          : () {
-                              ScaffoldMessenger.of(context)
-                                  .showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Tahap pembayaran akan '
-                                    'dihubungkan setelah API siap.',
-                                  ),
-                                ),
-                              );
-                            },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor:
-                            const Color(0xFF16865B),
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(12),
-                        ),
-                      ),
-                      child: const Text(
-                        'Lanjutkan',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-      ),
-    );
+      setState(() {
+        sedangMenghitung = false;
+        pesanError = 'Gagal menghitung jarak. $e';
+      });
+    }
   }
 
   Widget _panel(String judul, List<Widget> isi) {
@@ -358,6 +296,336 @@ class EstimasiBiayaPage extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final durasiValid = jumlahHari > 0;
+
+    final jarakBelumAda =
+        widget.metodeSerah == 'courier' && jarakKm == null;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F8FA),
+      appBar: AppBar(
+        title: const Text(
+          'Estimasi Biaya',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: Colors.white,
+        foregroundColor: const Color(0xFF202124),
+        elevation: 0,
+      ),
+      body: SafeArea(
+        child: !durasiValid
+            ? const Center(
+                child: Text(
+                  'Tanggal selesai harus setelah tanggal mulai.',
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  _panel(
+                    'Ringkasan Penitipan',
+                    [
+                      _baris('Nama barang', widget.namaBarang),
+                      _baris('Tempat penyimpanan', widget.namaTempat),
+
+                      if (widget.alamatTempat != null &&
+                          widget.alamatTempat!.isNotEmpty)
+                        _baris('Alamat', widget.alamatTempat!),
+
+                      _baris('Ukuran slot', widget.ukuranSlot),
+                      _baris('Jumlah barang', '${widget.jumlah}'),
+                      _baris(
+                        'Tanggal mulai',
+                        formatTanggal(widget.tanggalMulai),
+                      ),
+                      _baris(
+                        'Tanggal selesai',
+                        formatTanggal(widget.tanggalSelesai),
+                      ),
+                      _baris('Durasi', '$jumlahHari hari'),
+                      _baris(
+                        'Metode serah terima',
+                        widget.metodeSerah == 'courier'
+                            ? 'Menggunakan kurir'
+                            : 'Antar sendiri',
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  // Bagian perhitungan jarak kurir
+                  if (widget.metodeSerah == 'courier') ...[
+                    _panel(
+                      'Estimasi Jarak Kurir',
+                      [
+                        const Text(
+                          'Hitung jarak perjalanan dari lokasi pelanggan '
+                          'ke tempat penyimpanan menggunakan rute jalan.',
+                          style: TextStyle(
+                            color: Color(0xFF70757A),
+                            fontSize: 12,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton.icon(
+                            onPressed: sedangMenghitung
+                                ? null
+                                : hitungJarakOtomatis,
+                            icon: sedangMenghitung
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.my_location),
+                            label: Text(
+                              sedangMenghitung
+                                  ? 'Sedang menghitung...'
+                                  : 'Hitung Jarak Otomatis dari GPS',
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor:
+                                  const Color(0xFF16865B),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        if (pesanError != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            pesanError!,
+                            style: const TextStyle(
+                              color: Colors.red,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+
+                        if (jarakKm != null) ...[
+                          const SizedBox(height: 16),
+                          const Divider(),
+                          _baris(
+                            'Jarak rute jalan',
+                            '${jarakKm!.toStringAsFixed(2)} km',
+                          ),
+                          _baris(
+                            'Estimasi waktu',
+                            durasiMenit == null
+                                ? '-'
+                                : '$durasiMenit menit',
+                          ),
+                          const Text(
+                            'Jarak dihitung berdasarkan rute jalan, '
+                            'bukan garis lurus GPS.',
+                            style: TextStyle(
+                              color: Color(0xFF64748B),
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  _panel(
+                    'Rincian Biaya',
+                    [
+                      _baris(
+                        'Tarif slot per hari',
+                        '${rupiah(widget.hargaPerHari)} × ${widget.jumlah}',
+                      ),
+                      _baris(
+                        'Biaya penyimpanan',
+                        rupiah(biayaPenyimpanan),
+                      ),
+
+                      if (widget.metodeSerah == 'courier') ...[
+                        _baris(
+                          'Jarak perkiraan',
+                          jarakKm == null
+                              ? 'Belum tersedia'
+                              : '${jarakKm!.toStringAsFixed(2)} km',
+                        ),
+                        _baris(
+                          'Biaya kurir',
+                          biayaKurir == null
+                              ? 'Belum dapat dihitung'
+                              : rupiah(biayaKurir!),
+                        ),
+                      ] else
+                        _baris(
+                          'Biaya antar sendiri',
+                          rupiah(0),
+                        ),
+
+                      const Divider(height: 28),
+
+                      Row(
+                        mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Total Estimasi',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            jarakBelumAda
+                                ? 'Menunggu jarak'
+                                : rupiah(totalBiaya),
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF16865B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+
+                  if (jarakBelumAda) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Jarak ke tempat penyimpanan belum tersedia. '
+                      'Hitung jarak terlebih dahulu agar biaya kurir '
+                      'dapat ditentukan.',
+                      style: TextStyle(
+                        color: Colors.deepOrange,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+
+                  const Text(
+                    'Catatan: Diskon penyimpanan 20% berlaku '
+                    'untuk setiap 30 hari penuh dan 10% untuk '
+                    'setiap 7 hari penuh. Lima kilometer pertama '
+                    'kurir gratis. Setelah itu, km berbayar '
+                    'pertama Rp13.000 dan setiap km berikutnya '
+                    'Rp3.000.',
+                    style: TextStyle(
+                      color: Color(0xFF70757A),
+                      fontSize: 12,
+                      height: 1.5,
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  SizedBox(
+                    height: 50,
+                    child: ElevatedButton(
+                     
+
+onPressed: (jarakBelumAda || sedangMenghitung)
+
+    ? null
+    : () async {
+        final messenger = ScaffoldMessenger.of(context);
+
+        try {
+          final hasil = await ApiService.createStorageRequest(
+            storagePlaceId: widget.storagePlaceId,
+            storageSlotId: widget.storageSlotId,
+            itemName: widget.namaBarang,
+            itemCategory: widget.kategori,
+            quantity: widget.jumlah,
+            startDate: widget.tanggalMulai,
+            endDate: widget.tanggalSelesai,
+            estimatedWeight: double.tryParse(
+              widget.berat.replaceAll(',', '.'),
+            ),
+            specialNotes: widget.catatan,
+            photo: widget.foto,
+          );
+
+          if (!mounted) return;
+
+          // Mengambil ID permohonan dari Laravel
+          final data = hasil['data'];
+
+          if (data is! Map) {
+            throw Exception('Data permohonan tidak ditemukan.');
+          }
+
+          final requestId = int.tryParse(
+            data['id'].toString(),
+          );
+
+          if (requestId == null) {
+            throw Exception('ID permohonan tidak valid.');
+          }
+
+          // Membuka halaman pembayaran
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(
+              builder: (context) => PembayaranPage(
+                storageRequestId: requestId,
+              ),
+            ),
+          );
+        } catch (e) {
+          if (!mounted) return;
+
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                'Gagal melanjutkan pembayaran: $e',
+              ),
+            ),
+          );
+        }
+      },
+
+
+
+
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF16865B),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        'Lanjutkan',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

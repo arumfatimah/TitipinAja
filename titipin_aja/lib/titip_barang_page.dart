@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+
+import 'api_service.dart';
 import 'pilih_durasi_page.dart';
 
 class TitipBarangPage extends StatefulWidget {
@@ -14,6 +16,11 @@ class TitipBarangPage extends StatefulWidget {
 }
 
 class _TitipBarangPageState extends State<TitipBarangPage> {
+  // DATA TEMPAT PENYIMPANAN DARI LARAVEL
+  Map<String, dynamic>? tempatPenyimpanan;
+  List<dynamic> daftarSlot = [];
+  bool sedangMemuatTempat = false;
+
   final _formKey = GlobalKey<FormState>();
 
   final namaBarangController = TextEditingController();
@@ -43,6 +50,104 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    ambilDataTempat();
+  }
+
+  
+Future<void> ambilDataTempat() async {
+  setState(() {
+    sedangMemuatTempat = true;
+  });
+
+  try {
+    final hasil = await ApiService.getStoragePlaces();
+    final data = hasil['data'];
+    debugPrint('HASIL API TEMPAT: $hasil');
+debugPrint('DATA TEMPAT: $data');
+debugPrint('TIPE DATA: ${data.runtimeType}');
+
+    if (data is! List || data.isEmpty) {
+      throw Exception('Data tempat penyimpanan belum tersedia.');
+    }
+
+    // PILIH TEMPAT DEMO ID 6
+    Map<String, dynamic>? tempatAktif;
+
+    for (final item in data) {
+      if (item is Map &&
+          item['id']?.toString() == '6' &&
+          item['status']?.toString() == 'active') {
+        tempatAktif = Map<String, dynamic>.from(item);
+        break;
+      }
+    }
+    for (final item in data) {
+  debugPrint('ID TEMPAT DITEMUKAN: ${item['id']}');
+  debugPrint('STATUS TEMPAT: ${item['status']}');
+
+  if (item is Map &&
+      item['id']?.toString() == '6' &&
+      item['status']?.toString() == 'active') {
+    tempatAktif = Map<String, dynamic>.from(item);
+    break;
+  }
+}
+
+    if (tempatAktif == null) {
+      throw Exception(
+        'Tempat Uji Otomatis (ID 6) tidak ditemukan atau tidak aktif.',
+      );
+    }
+
+    // PERIKSA KOORDINAT TEMPAT DEMO
+    final latitude = num.tryParse(
+      tempatAktif['latitude']?.toString() ?? '',
+    );
+
+    final longitude = num.tryParse(
+      tempatAktif['longitude']?.toString() ?? '',
+    );
+
+    if (latitude == null || longitude == null) {
+      throw Exception(
+        'Koordinat Tempat Uji Otomatis belum tersedia di server.',
+      );
+    }
+
+    // AMBIL SLOT PENYIMPANAN
+    final slots = tempatAktif['storage_slots'];
+
+    if (!mounted) return;
+
+    setState(() {
+      tempatPenyimpanan = tempatAktif;
+      daftarSlot = slots is List ? slots : [];
+    });
+
+  } catch (e) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          e.toString().replaceFirst('Exception: ', ''),
+        ),
+        backgroundColor: Colors.red,
+      ),
+    );
+  } finally {
+    if (mounted) {
+      setState(() {
+        sedangMemuatTempat = false;
+      });
+    }
+  }
+}
+
+
+  @override
   void dispose() {
     namaBarangController.dispose();
     jumlahController.dispose();
@@ -51,7 +156,7 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
     super.dispose();
   }
 
-  // GPS
+  // GPS PELANGGAN
   Future<void> ambilLokasi() async {
     setState(() {
       sedangMencariLokasi = true;
@@ -121,7 +226,7 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
     }
   }
 
-  // FOTO BARANG
+  // PILIH FOTO BARANG
   Future<void> pilihFoto() async {
     try {
       final XFile? hasil = await _picker.pickImage(
@@ -160,7 +265,7 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
     );
   }
 
-  // INPUT
+  // DEKORASI INPUT
   InputDecoration dekorasiInput({String? hint}) {
     return InputDecoration(
       hintText: hint,
@@ -287,7 +392,9 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
           const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(child: Container(height: 3, color: hijau)),
+              Expanded(
+                child: Container(height: 3, color: hijau),
+              ),
               Expanded(
                 child: Container(
                   height: 3,
@@ -317,10 +424,10 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: const Color(0xFFE5E7EB)),
       ),
-      child: const Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          const Text(
             'Kapasitas tersedia',
             style: TextStyle(
               fontSize: 13,
@@ -328,10 +435,14 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
               color: Color(0xFF334155),
             ),
           ),
-          SizedBox(height: 6),
+          const SizedBox(height: 6),
           Text(
-            'Ketersediaan slot akan diperiksa berdasarkan ukuran barang.',
-            style: TextStyle(
+            sedangMemuatTempat
+                ? 'Memuat data tempat penyimpanan...'
+                : tempatPenyimpanan == null
+                    ? 'Tempat penyimpanan belum tersedia.'
+                    : 'Ketersediaan slot akan diperiksa berdasarkan ukuran barang.',
+            style: const TextStyle(
               fontSize: 12,
               color: Color(0xFF89919C),
             ),
@@ -360,8 +471,11 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
             ? Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.add_a_photo_outlined,
-                      color: hijau, size: 20),
+                  Icon(
+                    Icons.add_a_photo_outlined,
+                    color: hijau,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     'Tambahkan foto',
@@ -398,7 +512,7 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
     );
   }
 
-  // LOKASI
+  // LOKASI PELANGGAN
   Widget lokasiCard() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -505,10 +619,13 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
       ],
     );
   }
-
-  // VALIDASI
- 
+// VALIDASI DAN LANJUT KE HALAMAN DURASI
 void lanjutkan() {
+  debugPrint('========== CEK LANJUTAN ==========');
+debugPrint('TEMPAT PENYIMPANAN: $tempatPenyimpanan');
+debugPrint('DAFTAR SLOT: $daftarSlot');
+debugPrint('GPS PELANGGAN: $posisiPelanggan');
+debugPrint('=================================');
   if (!_formKey.currentState!.validate()) return;
 
   if (kategoriBarang == null || ukuranBarang == null) {
@@ -531,6 +648,88 @@ void lanjutkan() {
     return;
   }
 
+  if (tempatPenyimpanan == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Tempat penyimpanan belum tersedia.'),
+      ),
+    );
+    return;
+  }
+
+  // Ambil ID dan koordinat tempat penyimpanan
+  final storagePlaceId =
+      int.tryParse(tempatPenyimpanan!['id'].toString());
+
+  final storageLatitude = num.tryParse(
+    tempatPenyimpanan!['latitude'].toString(),
+  )?.toDouble();
+
+  final storageLongitude = num.tryParse(
+    tempatPenyimpanan!['longitude'].toString(),
+  )?.toDouble();
+
+  if (storagePlaceId == null ||
+      storageLatitude == null ||
+      storageLongitude == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'ID atau koordinat tempat penyimpanan belum tersedia.',
+        ),
+      ),
+    );
+    return;
+  }
+
+  // Cari slot sesuai ukuran barang
+  Map<String, dynamic>? slotTerpilih;
+
+  for (final item in daftarSlot) {
+    if (item is Map &&
+        item['size']?.toString() == ukuranBarang &&
+        (item['is_available'] == true ||
+            item['is_available']?.toString() == '1')) {
+      slotTerpilih = Map<String, dynamic>.from(item);
+      break;
+    }
+  }
+
+  if (slotTerpilih == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Slot ukuran tersebut belum tersedia.'),
+      ),
+    );
+    return;
+  }
+  final storageSlotId =
+    int.tryParse(slotTerpilih['id'].toString());
+
+if (storageSlotId == null) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('ID slot penyimpanan tidak valid.'),
+    ),
+  );
+  return;
+}
+
+  // Ambil harga slot dari Laravel
+  final hargaPerHari = (num.tryParse(
+    slotTerpilih['price_per_day'].toString(),
+  ) ?? 0).toInt();
+
+  if (hargaPerHari <= 0) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Harga penyimpanan belum tersedia.'),
+      ),
+    );
+    return;
+  }
+
+  // Pindah ke halaman pilih durasi
   Navigator.push(
     context,
     MaterialPageRoute(
@@ -542,13 +741,28 @@ void lanjutkan() {
         berat: beratController.text,
         catatan: catatanController.text,
         foto: fotoBarang,
+        
+
+        // GPS pelanggan
         latitude: posisiPelanggan!.latitude,
         longitude: posisiPelanggan!.longitude,
+
+        // Data tempat penyimpanan
+        namaTempat:
+            tempatPenyimpanan!['name']?.toString() ?? '',
+        alamatTempat:
+            tempatPenyimpanan!['address']?.toString() ?? '',
+        hargaPerHari: hargaPerHari,
+
+        // Data untuk perhitungan ongkir
+        storagePlaceId: storagePlaceId,
+        storageLatitude: storageLatitude,
+        storageLongitude: storageLongitude,
+        storageSlotId: storageSlotId, 
       ),
     ),
   );
 }
-
 
   // KONTEN KOLOM KIRI
   Widget kolomKiri() {
@@ -558,7 +772,9 @@ void lanjutkan() {
         labelForm('Nama barang'),
         TextFormField(
           controller: namaBarangController,
-          decoration: dekorasiInput(hint: 'Contoh: Kardus buku'),
+          decoration: dekorasiInput(
+            hint: 'Contoh: Kardus buku',
+          ),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
               return 'Nama barang harus diisi';
@@ -598,7 +814,9 @@ void lanjutkan() {
         TextFormField(
           controller: jumlahController,
           keyboardType: TextInputType.number,
-          decoration: dekorasiInput(hint: 'Masukkan jumlah'),
+          decoration: dekorasiInput(
+            hint: 'Masukkan jumlah',
+          ),
           validator: (value) {
             final jumlah = int.tryParse(value ?? '');
             if (jumlah == null || jumlah < 1) {
@@ -645,7 +863,9 @@ void lanjutkan() {
           controller: beratController,
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true),
-          decoration: dekorasiInput(hint: 'Contoh: 10'),
+          decoration: dekorasiInput(
+            hint: 'Contoh: 10',
+          ),
           validator: (value) {
             final berat = double.tryParse(value ?? '');
             if (berat == null || berat <= 0) {
@@ -708,12 +928,12 @@ void lanjutkan() {
               ? 1050.0
               : constraints.maxWidth;
 
-         return Align(
-  alignment: Alignment.topCenter,
-  child: SizedBox(
-    width: contentWidth,
-    height: constraints.maxHeight,
-    child: Column(
+          return Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: contentWidth,
+              height: constraints.maxHeight,
+              child: Column(
                 children: [
                   stepper(),
                   Expanded(
@@ -771,7 +991,9 @@ void lanjutkan() {
                               width: double.infinity,
                               height: 52,
                               child: ElevatedButton(
-                                onPressed: lanjutkan,
+                                onPressed: sedangMemuatTempat
+                                    ? null
+                                    : lanjutkan,
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: hijau,
                                   foregroundColor: Colors.white,
@@ -781,9 +1003,11 @@ void lanjutkan() {
                                         BorderRadius.circular(12),
                                   ),
                                 ),
-                                child: const Text(
-                                  'Lanjut pilih durasi →',
-                                  style: TextStyle(
+                                child: Text(
+                                  sedangMemuatTempat
+                                      ? 'Memuat tempat penyimpanan...'
+                                      : 'Lanjut pilih durasi →',
+                                  style: const TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -801,34 +1025,6 @@ void lanjutkan() {
           );
         },
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        type: BottomNavigationBarType.fixed,
-        currentIndex: 2,
-        selectedItemColor: hijau,
-        unselectedItemColor: const Color(0xFF89919C),
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        elevation: 0,
-        backgroundColor: Colors.white,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            label: 'Beranda',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.receipt_long_outlined),
-            label: 'Riwayat',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.inventory_2_outlined),
-            label: 'Titipan',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline),
-            label: 'Profil',
-          ),
-        ],
-      ),
-    );
+          );
   }
 }

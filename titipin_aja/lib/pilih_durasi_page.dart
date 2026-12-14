@@ -19,6 +19,11 @@ class PilihDurasiPage extends StatefulWidget {
   final String namaTempat;
   final String alamatTempat;
   final int hargaPerHari;
+  final int storagePlaceId;
+  final int storageSlotId;
+  final double storageLatitude;
+  final double storageLongitude;
+  
 
   const PilihDurasiPage({
     super.key,
@@ -34,6 +39,10 @@ class PilihDurasiPage extends StatefulWidget {
     this.namaTempat = '',
     this.alamatTempat = '',
     this.hargaPerHari = 0,
+    required this.storagePlaceId,
+required this.storageSlotId,
+required this.storageLatitude,
+required this.storageLongitude,
   });
 
   @override
@@ -184,7 +193,8 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
           ),
           const SizedBox(height: 9),
           const Text(
-            'Durasi berasal dari selisih tanggal mulai dan tanggal selesai. Tidak perlu memilih durasi manual.',
+            'Durasi berasal dari selisih tanggal mulai dan tanggal selesai. '
+            'Tidak perlu memilih durasi manual.',
             style: TextStyle(
               fontSize: 10,
               height: 1.5,
@@ -276,11 +286,42 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
       return;
     }
 
+    // Validasi lokasi jika menggunakan kurir
+    if (metodeSerah == 'courier') {
+      if (widget.latitude == null ||
+          widget.longitude == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Lokasi GPS pelanggan belum tersedia. '
+              'Silakan tentukan lokasi terlebih dahulu.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      if (widget.storagePlaceId <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'ID tempat penyimpanan tidak valid.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => EstimasiBiayaPage(
           namaBarang: widget.namaBarang,
+         kategori: widget.kategori,
+          berat: widget.berat,
+          catatan: widget.catatan,
+          foto: widget.foto,
           namaTempat: widget.namaTempat,
           alamatTempat: widget.alamatTempat,
           ukuranSlot: widget.ukuran,
@@ -289,6 +330,16 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
           tanggalMulai: tanggalMulai,
           tanggalSelesai: tanggalSelesai,
           metodeSerah: metodeSerah,
+
+          // Koordinat pelanggan
+          customerLatitude: widget.latitude,
+          customerLongitude: widget.longitude,
+
+         // Identitas dan koordinat tempat penyimpanan
+         storagePlaceId: widget.storagePlaceId,
+         storageSlotId: widget.storageSlotId,
+         storageLatitude: widget.storageLatitude,
+         storageLongitude: widget.storageLongitude,
         ),
       ),
     );
@@ -491,7 +542,8 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
                                 widget.latitude != null &&
                                         widget.longitude != null
                                     ? 'Lokasi penjemputan sudah tersedia.'
-                                    : 'Lokasi GPS belum tersedia. Kembali ke halaman barang untuk menentukan lokasi.',
+                                    : 'Lokasi GPS belum tersedia. '
+                                        'Kembali ke halaman barang untuk menentukan lokasi.',
                                 style: const TextStyle(fontSize: 12),
                               ),
                             ),

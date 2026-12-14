@@ -2,6 +2,10 @@
 import 'package:flutter/material.dart';
 import 'titip_barang_page.dart';
 import 'login_page.dart';
+import 'customer_main_page.dart';
+import 'riwayat_page.dart';
+import 'titipin_page.dart';
+import 'profil_page.dart';
 
 // WARNA UTAMA APLIKASI
 const Color primaryGreen = Color(0xFF1F7A5A);
@@ -28,18 +32,26 @@ class TitipinAja extends StatelessWidget {
         ),
       ),
 
-      // Halaman pertama adalah Login
+      // HALAMAN PERTAMA ADALAH LOGIN
       home: const LoginPage(),
 
-      // Tujuan setelah login berhasil
+      // TUJUAN SETELAH LOGIN BERHASIL
       routes: {
-        '/home': (context) => const HomePage(),
+        '/home': (context) => const CustomerMainPage(
+              homePage: HomePage(),
+              riwayatPage: RiwayatPage(),
+              titipanPage: TitipanPage(),
+              profilPage: ProfilPage(),
+            ),
       },
     );
   }
 }
 
+// ======================================
 // HALAMAN BERANDA
+// ======================================
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -48,8 +60,6 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  int selectedIndex = 0;
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -301,37 +311,6 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
         ),
-      ),
-
-      // NAVIGASI BAWAH
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: selectedIndex,
-        selectedItemColor: primaryGreen,
-        unselectedItemColor: Colors.grey,
-        type: BottomNavigationBarType.fixed,
-        onTap: (index) {
-          setState(() {
-            selectedIndex = index;
-          });
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            label: 'Beranda',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.receipt_long_outlined),
-            label: 'Riwayat',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.inventory_2_outlined),
-            label: 'Titipan',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline),
-            label: 'Profil',
-          ),
-        ],
       ),
     );
   }
