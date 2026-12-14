@@ -27,6 +27,10 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  // ==========================================
+  // LOGIN PENGGUNA
+  // ==========================================
+
   Future<void> masuk() async {
     if (emailController.text.trim().isEmpty ||
         passwordController.text.isEmpty) {
@@ -38,9 +42,12 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
 
-    setState(() => loading = true);
+    setState(() {
+      loading = true;
+    });
 
     try {
+      // Melakukan login ke Laravel
       await ApiService.login(
         email: emailController.text.trim(),
         password: passwordController.text,
@@ -48,16 +55,52 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
 
+      // Mengambil role dari data pengguna
+      final String role =
+          ApiService.user?['role']?.toString() ?? '';
+
+      // Menentukan halaman berdasarkan role
+      String? tujuan;
+
+      if (role == 'pelanggan') {
+        tujuan = '/home';
+      } else if (role == 'penyedia') {
+        tujuan = '/penyedia';
+      }
+
+      // Jika role tidak dikenali
+      if (tujuan == null) {
+        await ApiService.logout();
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Role akun tidak dikenali. Silakan hubungi admin.',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      // Login berhasil
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Login berhasil!'),
+        SnackBar(
+          content: Text(
+            role == 'penyedia'
+                ? 'Login Penyedia berhasil!'
+                : 'Login Pelanggan berhasil!',
+          ),
           backgroundColor: Colors.green,
         ),
       );
 
+      // Mengarahkan pengguna sesuai role
       Navigator.pushNamedAndRemoveUntil(
         context,
-        '/home',
+        tujuan,
         (route) => false,
       );
     } catch (e) {
@@ -73,10 +116,16 @@ class _LoginPageState extends State<LoginPage> {
       );
     } finally {
       if (mounted) {
-        setState(() => loading = false);
+        setState(() {
+          loading = false;
+        });
       }
     }
   }
+
+  // ==========================================
+  // WIDGET INPUT
+  // ==========================================
 
   Widget inputField({
     required String label,
@@ -102,7 +151,10 @@ class _LoginPageState extends State<LoginPage> {
               ? TextInputType.text
               : TextInputType.emailAddress,
           decoration: InputDecoration(
-            prefixIcon: Icon(icon, color: hijau),
+            prefixIcon: Icon(
+              icon,
+              color: hijau,
+            ),
             suffixIcon: password
                 ? IconButton(
                     icon: Icon(
@@ -133,13 +185,19 @@ class _LoginPageState extends State<LoginPage> {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: hijau),
+              borderSide: BorderSide(
+                color: hijau,
+              ),
             ),
           ),
         ),
       ],
     );
   }
+
+  // ==========================================
+  // TAMPILAN LOGIN
+  // ==========================================
 
   @override
   Widget build(BuildContext context) {
@@ -149,7 +207,9 @@ class _LoginPageState extends State<LoginPage> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
+            constraints: const BoxConstraints(
+              maxWidth: 430,
+            ),
             child: Container(
               padding: const EdgeInsets.all(25),
               decoration: BoxDecoration(
@@ -165,6 +225,7 @@ class _LoginPageState extends State<LoginPage> {
                     color: hijau,
                   ),
                   const SizedBox(height: 15),
+
                   const Text(
                     'TitipinAja',
                     textAlign: TextAlign.center,
@@ -173,7 +234,9 @@ class _LoginPageState extends State<LoginPage> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+
                   const SizedBox(height: 8),
+
                   const Text(
                     'Masuk ke akunmu dan titipkan barang dengan mudah.',
                     textAlign: TextAlign.center,
@@ -182,6 +245,7 @@ class _LoginPageState extends State<LoginPage> {
                       fontSize: 13,
                     ),
                   ),
+
                   const SizedBox(height: 30),
 
                   inputField(
@@ -189,6 +253,7 @@ class _LoginPageState extends State<LoginPage> {
                     controller: emailController,
                     icon: Icons.email_outlined,
                   ),
+
                   const SizedBox(height: 20),
 
                   inputField(
@@ -197,6 +262,7 @@ class _LoginPageState extends State<LoginPage> {
                     icon: Icons.lock_outline,
                     password: true,
                   ),
+
                   const SizedBox(height: 25),
 
                   SizedBox(
@@ -222,6 +288,7 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                     ),
                   ),
+
                   const SizedBox(height: 20),
 
                   Row(
@@ -236,7 +303,8 @@ class _LoginPageState extends State<LoginPage> {
                           Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) => const RegisterPage(),
+                              builder: (_) =>
+                                  const RegisterPage(),
                             ),
                           );
                         },

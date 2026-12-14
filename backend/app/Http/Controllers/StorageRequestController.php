@@ -8,6 +8,7 @@ use App\Models\StoragePlace;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Carbon\Carbon;
 
@@ -97,6 +98,106 @@ class StorageRequestController extends Controller
         ]);
     }
 
+
+    // ==========================================
+    // CEK KETERSEDIAAN SLOT BERDASARKAN TANGGAL
+    // ==========================================
+
+    public function checkAvailability(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'start_date' => 'required|date|after_or_equal:today',
+            'end_date' => 'required|date|after:start_date',
+        ]);
+
+        $place = StoragePlace::whereKey($id)
+            ->where('status', 'active')
+            ->first();
+
+        if (!$place) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tempat penyimpanan tidak ditemukan atau tidak aktif.',
+            ], 404);
+        }
+
+        $startDate = Carbon::parse($validated['start_date'])->toDateString();
+        $endDate = Carbon::parse($validated['end_date'])->toDateString();
+
+        $slots = StorageSlot::where('storage_place_id', $place->id)
+            ->orderBy('id')
+            ->get();
+
+        $availability = $slots->map(function ($slot) use ($startDate, $endDate) {
+            $bookings = StorageRequest::where('storage_slot_id', $slot->id)
+                ->whereIn('status', self::ACTIVE_STATUSES)
+                ->whereDate('start_date', '<', $endDate)
+                ->whereDate('end_date', '>', $startDate)
+                ->get(['start_date', 'end_date', 'quantity']);
+
+            // Menghitung reservasi maksimum pada rentang tanggal yang dipilih.
+            $events = [
+                $startDate => 0,
+                $endDate => 0,
+            ];
+
+            foreach ($bookings as $booking) {
+                $bookingStart = Carbon::parse($booking->start_date)->toDateString();
+                $bookingEnd = Carbon::parse($booking->end_date)->toDateString();
+
+                $overlapStart = max($bookingStart, $startDate);
+                $overlapEnd = min($bookingEnd, $endDate);
+                $quantity = (int) $booking->quantity;
+
+                $events[$overlapStart] = ($events[$overlapStart] ?? 0) + $quantity;
+                $events[$overlapEnd] = ($events[$overlapEnd] ?? 0) - $quantity;
+            }
+
+            ksort($events);
+
+            $reserved = 0;
+            $maximumReserved = 0;
+
+            foreach ($events as $date => $change) {
+                $reserved += $change;
+
+                if ($date < $endDate) {
+                    $maximumReserved = max($maximumReserved, $reserved);
+                }
+            }
+
+            $capacity = (int) $slot->capacity;
+            $remaining = max(0, $capacity - $maximumReserved);
+            $active = (bool) $slot->is_available;
+
+            return [
+                'id' => (int) $slot->id,
+                'storage_place_id' => (int) $slot->storage_place_id,
+                'slot_name' => $slot->slot_name,
+                'size' => $slot->size,
+                'price_per_day' => $slot->price_per_day,
+                'capacity' => $capacity,
+                'reserved' => $maximumReserved,
+                'remaining' => $remaining,
+                'is_available' => $active && $remaining > 0,
+                'status' => !$active
+                    ? 'inactive'
+                    : ($remaining > 0 ? 'available' : 'full'),
+            ];
+        })->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Ketersediaan slot berhasil diperiksa.',
+            'data' => [
+                'storage_place' => $place,
+                'start_date' => $startDate,
+                'end_date' => $endDate,
+                'slots' => $availability,
+            ],
+        ]);
+    }
+
     // ==========================================
     // MEMBUAT PEMESANAN
     // ==========================================
@@ -115,14 +216,102 @@ class StorageRequestController extends Controller
             'quantity' => 'required|integer|min:1',
 
             'estimated_weight' => 'nullable|numeric|gt:0',
-            'photo' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'photo' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
             'special_notes' => 'nullable|string',
 
             'start_date' => 'required|date|after_or_equal:today',
             'end_date' => 'required|date|after:start_date',
+
+            // Detail metode pengiriman
+            'delivery_method' => 'required|in:self,courier',
+            'pickup_address' => 'required_if:delivery_method,courier|nullable|string|max:1000',
+            'pickup_latitude' => 'required_if:delivery_method,courier|nullable|numeric|between:-90,90',
+            'pickup_longitude' => 'required_if:delivery_method,courier|nullable|numeric|between:-180,180',
         ]);
 
-        return DB::transaction(function () use ($validated, $user, $request) {
+        // Nilai ongkir dari aplikasi tidak dipercaya.
+        // Backend menghitung ulang ongkir berdasarkan koordinat dan rute OSRM.
+        $deliveryMethod = $validated['delivery_method'];
+        $pickupAddress = null;
+        $pickupLatitude = null;
+        $pickupLongitude = null;
+        $distanceKm = null;
+        $deliveryFee = 0;
+
+        if ($deliveryMethod === 'courier') {
+            $pickupAddress = trim($validated['pickup_address']);
+            $pickupLatitude = (float) $validated['pickup_latitude'];
+            $pickupLongitude = (float) $validated['pickup_longitude'];
+
+            $placeForRoute = StoragePlace::find($validated['storage_place_id']);
+
+            if (
+                !$placeForRoute ||
+                $placeForRoute->latitude === null ||
+                $placeForRoute->longitude === null
+            ) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Koordinat tempat penyimpanan belum tersedia. Silakan pilih tempat lain atau hubungi penyedia.',
+                ], 422);
+            }
+
+            try {
+                $routeUrl = sprintf(
+                    'https://router.project-osrm.org/route/v1/driving/%s,%s;%s,%s',
+                    $pickupLongitude,
+                    $pickupLatitude,
+                    (float) $placeForRoute->longitude,
+                    (float) $placeForRoute->latitude
+                );
+
+                $routeResponse = Http::timeout(15)->get($routeUrl, [
+                    'overview' => 'false',
+                    'alternatives' => 'false',
+                    'steps' => 'false',
+                ]);
+
+                if (!$routeResponse->successful()) {
+                    throw new \RuntimeException('Layanan rute tidak merespons.');
+                }
+
+                $routeData = $routeResponse->json();
+                $distanceMeters = data_get($routeData, 'routes.0.distance');
+
+                if (
+                    data_get($routeData, 'code') !== 'Ok' ||
+                    !is_numeric($distanceMeters)
+                ) {
+                    throw new \RuntimeException('Rute penjemputan tidak ditemukan.');
+                }
+
+                $distanceKm = round(((float) $distanceMeters) / 1000, 2);
+
+                // Tarif: 0-5 km gratis; setelah itu Rp13.000 untuk 1 km pertama,
+                // lalu bertambah Rp3.000 untuk setiap kilometer berikutnya.
+                if ($distanceKm > 5) {
+                    $extraKilometers = (int) ceil($distanceKm - 5);
+                    $deliveryFee = 13000 + (($extraKilometers - 1) * 3000);
+                }
+            } catch (\Throwable $error) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Gagal menghitung rute dan biaya kurir. Periksa koneksi internet, lalu coba lagi.',
+                ], 502);
+            }
+        }
+
+        return DB::transaction(function () use (
+            $validated,
+            $user,
+            $request,
+            $deliveryMethod,
+            $pickupAddress,
+            $pickupLatitude,
+            $pickupLongitude,
+            $distanceKm,
+            $deliveryFee
+        ) {
 
             // Mengunci slot selama pemeriksaan kapasitas
             $slot = StorageSlot::whereKey(
@@ -308,11 +497,14 @@ class StorageRequestController extends Controller
                 ($weeklyPackages * $weeklyPrice) +
                 ($dailyRemainder * $dailyPrice);
 
-            // Total harga seluruh barang
-            $totalPrice = round(
+            // Total biaya penitipan seluruh barang
+            $storageSubtotal = round(
                 $pricePerItem * $validated['quantity'],
                 2
             );
+
+            // Total akhir mencakup biaya penitipan dan ongkir kurir.
+            $totalPrice = $storageSubtotal + $deliveryFee;
 
             // Menyimpan foto barang jika pelanggan mengunggahnya
             $photoPath = null;
@@ -343,6 +535,14 @@ class StorageRequestController extends Controller
                 'start_date' => $validated['start_date'],
                 'end_date' => $validated['end_date'],
 
+                // Detail pengiriman per pemesanan
+                'delivery_method' => $deliveryMethod,
+                'pickup_address' => $pickupAddress,
+                'pickup_latitude' => $pickupLatitude,
+                'pickup_longitude' => $pickupLongitude,
+                'distance_km' => $distanceKm,
+                'delivery_fee' => $deliveryFee,
+
                 'total_price' => $totalPrice,
                 'status' => 'pending',
             ]);
@@ -369,6 +569,10 @@ class StorageRequestController extends Controller
                     'maximum_existing_occupancy' => $maximumExistingOccupancy,
                     'available_capacity_after_booking' =>
                         (int) $slot->capacity - $maximumTotalOccupancy,
+                    'storage_subtotal' => $storageSubtotal,
+                    'delivery_method' => $deliveryMethod,
+                    'distance_km' => $distanceKm,
+                    'delivery_fee' => $deliveryFee,
                     'total_price' => $totalPrice,
                 ]
             ], 201);
@@ -441,7 +645,7 @@ class StorageRequestController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
-            'status' => 'required|in:approved,checked_in,checked_out'
+            'status' => 'required|in:checked_in,checked_out'
         ]);
 
         return DB::transaction(function () use ($validated, $id, $user) {
@@ -480,8 +684,9 @@ class StorageRequestController extends Controller
             }
 
             // Mengatur perubahan status yang diperbolehkan
+            // Persetujuan dilakukan otomatis oleh PaymentController
+            // setelah pembayaran berhasil. Penyedia hanya check-in/check-out.
             $allowedTransitions = [
-                'pending' => ['approved'],
                 'approved' => ['checked_in'],
                 'checked_in' => ['checked_out'],
             ];
@@ -499,27 +704,11 @@ class StorageRequestController extends Controller
                 ], 422);
             }
 
-            // Memastikan pembayaran sudah lunas sebelum pemesanan disetujui
-            if ($newStatus === 'approved') {
-
-                $payment = $requestData->payment()
-                    ->lockForUpdate()
-                    ->first();
-
-                if (!$payment || $payment->status !== 'paid') {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Pemesanan belum dapat disetujui karena pembayaran belum lunas.'
-                    ], 422);
-                }
-            }
-
             // Menyimpan perubahan status
             $requestData->status = $newStatus;
             $requestData->save();
 
             $message = match ($newStatus) {
-                'approved' => 'Pembayaran telah diverifikasi dan pemesanan berhasil disetujui.',
                 'checked_in' => 'Barang berhasil dititipkan.',
                 'checked_out' => 'Barang berhasil diambil. Kapasitas periode tersebut tersedia kembali.',
             };
@@ -615,4 +804,28 @@ class StorageRequestController extends Controller
             'data' => $requests
         ]);
     }
+
+    // ==========================================
+    // OTOMATIS MENYELESAIKAN PENITIPAN KEDALUWARSA
+    // ==========================================
+
+    /**
+     * Otomatis menyelesaikan penitipan yang sudah melewati tanggal akhir.
+     */
+    public function completeExpiredRequests()
+    {
+        $updated = StorageRequest::where('status', 'checked_in')
+            ->whereDate('end_date', '<', Carbon::today())
+            ->update([
+                'status' => 'checked_out',
+                'updated_at' => now(),
+            ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Penitipan yang sudah melewati tanggal akhir berhasil diselesaikan.',
+            'total_updated' => $updated,
+        ]);
+    }
+
 }

@@ -2,17 +2,23 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Illuminate\Http\Request;
 
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\StorageSlotController;
-use App\Http\Controllers\StorageRequestController;
-use App\Http\Controllers\StoragePlaceController;
+use App\Http\Controllers\UserController;
+use App\Http\Controllers\CourierController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\StoragePlaceController;
+use App\Http\Controllers\StorageRequestController;
+use App\Http\Controllers\StorageSlotController;
+
+/*
+|--------------------------------------------------------------------------
+| API Routes - TitipinAja
+|--------------------------------------------------------------------------
+*/
 
 // ==========================================
-// API PUBLIK
-// Tidak membutuhkan token login
+// AUTENTIKASI (TANPA LOGIN)
 // ==========================================
 
 Route::post('/register', [AuthController::class, 'register']);
@@ -20,128 +26,112 @@ Route::post('/login', [AuthController::class, 'login']);
 
 
 // ==========================================
-// API WAJIB LOGIN
-// Seluruh route di dalam grup ini memerlukan
-// token Laravel Sanctum yang valid
+// ROUTE YANG MEMERLUKAN LOGIN
 // ==========================================
 
 Route::middleware('auth:sanctum')->group(function () {
 
-    // Informasi akun pengguna yang sedang login
-    Route::get('/me', function (Request $request) {
-        return response()->json([
-            'success' => true,
-            'message' => 'Data pengguna berhasil diambil.',
-            'data' => $request->user(),
-        ]);
-    });
-
-    // Logout
+    // AUTENTIKASI
     Route::post('/logout', [AuthController::class, 'logout']);
+    Route::put('/change-password', [AuthController::class, 'changePassword']);
 
 
-    // ======================================
-    // API YANG BISA DIAKSES KEDUA ROLE
-    // ======================================
+    // ==========================================
+    // PROFIL PENGGUNA
+    // ==========================================
 
-    Route::middleware('role:pelanggan,penyedia')->group(function () {
-
-        // Melihat tempat penyimpanan
-        Route::get('/storage-places', [StoragePlaceController::class, 'index']);
-        Route::get('/storage-places/{id}', [StoragePlaceController::class, 'show']);
-
-        // Melihat kategori slot
-        Route::get('/storage-slots', [StorageSlotController::class, 'index']);
-        Route::get('/storage-slots/{id}', [StorageSlotController::class, 'show']);
-
-        // Melihat detail pemesanan
-        Route::get('/storage-requests/{id}', [StorageRequestController::class, 'show']);
-
-    });
+    Route::put('/profile', [UserController::class, 'update']);
 
 
-    // ======================================
-    // KHUSUS PELANGGAN
-    // ======================================
+    // ==========================================
+    // TEMPAT PENYIMPANAN
+    // ==========================================
 
-    Route::middleware('role:pelanggan')->group(function () {
-
-    // Membuat tagihan pembayaran
-Route::post(
-    '/storage-requests/{id}/payment',
-    [PaymentController::class, 'store']
-);
-
-// Melihat detail pembayaran
-Route::get(
-    '/payments/{id}',
-    [PaymentController::class, 'show']
-);
-
-// Simulasi pembayaran berhasil (khusus development)
-Route::post(
-    '/payments/{id}/simulate-success',
-    [PaymentController::class, 'simulateSuccess']
-);
-
-        // Membuat pemesanan
-        Route::post('/storage-requests', [StorageRequestController::class, 'store']);
-
-        // Riwayat pemesanan pelanggan
-        Route::get(
-            '/my-requests/{userId}',
-            [StorageRequestController::class, 'myRequests']
-        );
-
-        // Membatalkan pemesanan
-        Route::patch(
-            '/storage-requests/{id}/cancel',
-            [StorageRequestController::class, 'cancel']
+    Route::get('/storage-places', [StoragePlaceController::class, 'index']);
+    Route::get('/storage-places/{id}', [StoragePlaceController::class, 'show']);
+    Route::post('/storage-places', [StoragePlaceController::class, 'store']);
+    // Memperbarui profil tempat penyimpanan milik penyedia
+    Route::put('/storage-places/{id}', [StoragePlaceController::class, 'update']);
 
 
-        );
+    // ==========================================
+    // SLOT PENYIMPANAN
+    // ==========================================
 
-    });
+    Route::get('/storage-slots', [StorageSlotController::class, 'index']);
+    Route::get('/storage-slots/{id}', [StorageSlotController::class, 'show']);
+    Route::put('/storage-slots/{id}', [StorageSlotController::class, 'update']);
 
 
-    // ======================================
-    // KHUSUS PENYEDIA
-    // ======================================
+    // ==========================================
+    // ESTIMASI KURIR
+    // ==========================================
 
-    Route::middleware('role:penyedia')->group(function () {
+    Route::post('/courier/estimate', [CourierController::class, 'estimate']);
 
-        // Membuat tempat penyimpanan
-        Route::post('/storage-places', [StoragePlaceController::class, 'store']);
 
-        // Mengubah tempat penyimpanan
-        Route::put('/storage-places/{id}', [StoragePlaceController::class, 'update']);
-        Route::patch('/storage-places/{id}', [StoragePlaceController::class, 'update']);
+    // ==========================================
+    // PEMESANAN / PENITIPAN
+    // ==========================================
 
-        // Menghapus tempat penyimpanan
-        Route::delete('/storage-places/{id}', [StoragePlaceController::class, 'destroy']);
+    Route::get('/storage-requests', [StorageRequestController::class, 'index']);
+    Route::post('/storage-requests', [StorageRequestController::class, 'store']);
+    Route::get('/storage-requests/{id}', [StorageRequestController::class, 'show']);
 
-        // Mengubah status ketersediaan slot
-        Route::put('/storage-slots/{id}', [StorageSlotController::class, 'update']);
-        Route::patch('/storage-slots/{id}', [StorageSlotController::class, 'update']);
+    // Cek ketersediaan slot berdasarkan tanggal
+    Route::get(
+        '/storage-places/{id}/availability',
+        [StorageRequestController::class, 'checkAvailability']
+    );
 
-        // Riwayat pemesanan masuk penyedia
-        Route::get(
-            '/incoming-requests/{userId}',
-            [StorageRequestController::class, 'incomingRequests']
-        );
+    // Pembatalan pemesanan
+    Route::post(
+        '/storage-requests/{id}/cancel',
+        [StorageRequestController::class, 'cancel']
+    );
 
-        // Riwayat penyewaan penyedia
-        Route::get(
-            '/owner-history/{userId}',
-            [StorageRequestController::class, 'ownerHistory']
-        );
+    // Perubahan status barang oleh penyedia
+    Route::patch(
+        '/storage-requests/{id}/status',
+        [StorageRequestController::class, 'updateStatus']
+    );
 
-        // Mengubah status penitipan
-        Route::patch(
-            '/storage-requests/{id}/status',
-            [StorageRequestController::class, 'updateStatus']
-        );
+    // Riwayat penitipan pelanggan
+    Route::get(
+        '/my-requests/{userId}',
+        [StorageRequestController::class, 'myRequests']
+    );
 
-    });
+    // Pemesanan masuk untuk penyedia
+    Route::get(
+        '/incoming-requests/{userId}',
+        [StorageRequestController::class, 'incomingRequests']
+    );
+
+    // Riwayat penyewaan penyedia
+    Route::get(
+        '/owner-history/{userId}',
+        [StorageRequestController::class, 'ownerHistory']
+    );
+
+
+    // ==========================================
+    // PEMBAYARAN QRIS
+    // ==========================================
+
+    Route::post(
+        '/storage-requests/{id}/payment',
+        [PaymentController::class, 'store']
+    );
+
+    Route::get(
+        '/payments/{id}',
+        [PaymentController::class, 'show']
+    );
+
+    Route::post(
+        '/payments/{id}/simulate-success',
+        [PaymentController::class, 'simulateSuccess']
+    );
 
 });

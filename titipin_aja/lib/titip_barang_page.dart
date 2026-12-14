@@ -1,9 +1,9 @@
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'dart:typed_data';
+
 
 import 'api_service.dart';
 import 'pilih_durasi_page.dart';
@@ -19,7 +19,12 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
   // DATA TEMPAT PENYIMPANAN DARI LARAVEL
   Map<String, dynamic>? tempatPenyimpanan;
   List<dynamic> daftarSlot = [];
+  List<Map<String, dynamic>> slotAvailability = [];
+  Map<String, dynamic>? slotTerpilih;
   bool sedangMemuatTempat = false;
+  bool sedangMemuatKetersediaan = false;
+  DateTime tanggalMulai = DateUtils.dateOnly(DateTime.now());
+  late DateTime tanggalSelesai;
 
   final _formKey = GlobalKey<FormState>();
 
@@ -27,6 +32,7 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
   final jumlahController = TextEditingController(text: '1');
   final beratController = TextEditingController(text: '10');
   final catatanController = TextEditingController();
+  final alamatPenjemputanController = TextEditingController();
 
   final ImagePicker _picker = ImagePicker();
 
@@ -39,7 +45,8 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
   Position? posisiPelanggan;
   bool sedangMencariLokasi = false;
 
-  File? fotoBarang;
+  XFile? fotoBarang;
+  Uint8List? fotoBarangBytes;
 
   final List<String> kategori = [
     'Buku & perlengkapan',
@@ -52,6 +59,7 @@ class _TitipBarangPageState extends State<TitipBarangPage> {
   @override
   void initState() {
     super.initState();
+    tanggalSelesai = tanggalMulai.add(const Duration(days: 7));
     ambilDataTempat();
   }
 
@@ -126,6 +134,7 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
       daftarSlot = slots is List ? slots : [];
     });
 
+    await periksaKetersediaanSlot();
   } catch (e) {
     if (!mounted) return;
 
@@ -147,15 +156,295 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
 }
 
 
-  @override
-  void dispose() {
-    namaBarangController.dispose();
-    jumlahController.dispose();
-    beratController.dispose();
-    catatanController.dispose();
-    super.dispose();
+  String formatTanggal(DateTime tanggal) {
+    return '${tanggal.day.toString().padLeft(2, '0')}/'
+        '${tanggal.month.toString().padLeft(2, '0')}/'
+        '${tanggal.year}';
   }
 
+  Future<void> pilihTanggal(bool pilihMulai) async {
+    final tanggalAwal = DateUtils.dateOnly(DateTime.now());
+    final hasil = await showDatePicker(
+      context: context,
+      initialDate: pilihMulai ? tanggalMulai : tanggalSelesai,
+      firstDate: tanggalAwal,
+      lastDate: tanggalAwal.add(const Duration(days: 365)),
+    );
+
+    if (hasil == null || !mounted) return;
+
+    setState(() {
+      final tanggal = DateUtils.dateOnly(hasil);
+      if (pilihMulai) {
+        tanggalMulai = tanggal;
+        if (!tanggalSelesai.isAfter(tanggalMulai)) {
+          tanggalSelesai = tanggalMulai.add(const Duration(days: 1));
+        }
+      } else if (tanggal.isAfter(tanggalMulai)) {
+        tanggalSelesai = tanggal;
+      }
+      slotTerpilih = null;
+      ukuranBarang = null;
+    });
+
+    await periksaKetersediaanSlot();
+  }
+
+  Future<void> periksaKetersediaanSlot() async {
+    final placeId = int.tryParse(
+      tempatPenyimpanan?['id']?.toString() ?? '',
+    );
+    if (placeId == null || !tanggalSelesai.isAfter(tanggalMulai)) return;
+
+    setState(() {
+      sedangMemuatKetersediaan = true;
+      slotAvailability = [];
+      slotTerpilih = null;
+      ukuranBarang = null;
+    });
+
+    try {
+      final hasil = await ApiService.checkSlotAvailability(
+        storagePlaceId: placeId,
+        startDate: tanggalMulai,
+        endDate: tanggalSelesai,
+      );
+      final data = hasil['data'];
+      final slots = data is Map ? data['slots'] : null;
+
+      if (!mounted) return;
+      setState(() {
+        slotAvailability = slots is List
+            ? slots
+                .whereType<Map>()
+                .map((item) => Map<String, dynamic>.from(item))
+                .toList()
+            : [];
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Gagal memeriksa ketersediaan: '
+            '${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => sedangMemuatKetersediaan = false);
+      }
+    }
+  }
+
+  Widget pilihanTanggal({
+    required String label,
+    required DateTime tanggal,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: const Color(0xFFE5E7EB)),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(
+                fontSize: 11, color: Color(0xFF64748B),
+              )),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      formatTanggal(tanggal),
+                      style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.calendar_month, size: 17, color: hijau),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget bagianKetersediaanSlot() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Pilih tanggal dan slot penyimpanan',
+            style: TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w800,
+              color: Color(0xFF172033),
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Ketersediaan slot diperiksa sesuai periode penitipan.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              pilihanTanggal(
+                label: 'Tanggal mulai',
+                tanggal: tanggalMulai,
+                onTap: () => pilihTanggal(true),
+              ),
+              const SizedBox(width: 10),
+              pilihanTanggal(
+                label: 'Tanggal selesai',
+                tanggal: tanggalSelesai,
+                onTap: () => pilihTanggal(false),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (sedangMemuatKetersediaan)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else if (slotAvailability.isEmpty)
+            const Text(
+              'Belum ada data slot untuk periode ini.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            )
+          else
+            ...slotAvailability.map((slot) {
+              final tersedia = slot['status']?.toString() == 'available' &&
+                  (slot['is_available'] == true ||
+                   slot['is_available']?.toString() == '1');
+              final dipilih = slotTerpilih?['id']?.toString() ==
+                  slot['id']?.toString();
+              final penuh = !tersedia;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: InkWell(
+                  onTap: penuh
+                      ? null
+                      : () {
+                          setState(() {
+                            slotTerpilih = slot;
+                            ukuranBarang = slot['size']?.toString();
+                          });
+                        },
+                  borderRadius: BorderRadius.circular(11),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: penuh
+                          ? const Color(0xFFFFF1F0)
+                          : dipilih
+                              ? const Color(0xFFE6F4EE)
+                              : Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(
+                        color: dipilih
+                            ? hijau
+                            : penuh
+                                ? const Color(0xFFFECACA)
+                                : const Color(0xFFE5E7EB),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          dipilih
+                              ? Icons.radio_button_checked
+                              : penuh
+                                  ? Icons.block
+                                  : Icons.radio_button_off,
+                          color: penuh ? Colors.red : hijau,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                slot['slot_name']?.toString() ??
+                                    'Slot ${slot['size']}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                'Sisa ${slot['remaining'] ?? 0} dari '
+                                '${slot['capacity'] ?? 0} • '
+                                'Rp ${slot['price_per_day'] ?? 0}/hari',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFF64748B),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          penuh ? 'Penuh' : 'Tersedia',
+                          style: TextStyle(
+                            color: penuh ? Colors.red : hijau,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          if (slotTerpilih != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Slot dipilih: ${slotTerpilih!['slot_name']}',
+              style: TextStyle(
+                color: hijau, fontSize: 12, fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+void dispose() {
+  namaBarangController.dispose();
+  jumlahController.dispose();
+  beratController.dispose();
+  catatanController.dispose();
+  alamatPenjemputanController.dispose();
+  super.dispose();
+}
   // GPS PELANGGAN
   Future<void> ambilLokasi() async {
     setState(() {
@@ -235,16 +524,19 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
       );
 
       if (hasil != null && mounted) {
+        final bytes = await hasil.readAsBytes();
+        if (!mounted) return;
         setState(() {
-          fotoBarang = File(hasil.path);
+          fotoBarang = hasil;
+          fotoBarangBytes = bytes;
         });
       }
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gagal memilih foto barang.'),
+        SnackBar(
+          content: Text('Gagal memilih foto barang: $e'),
         ),
       );
     }
@@ -441,7 +733,7 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
                 ? 'Memuat data tempat penyimpanan...'
                 : tempatPenyimpanan == null
                     ? 'Tempat penyimpanan belum tersedia.'
-                    : 'Ketersediaan slot akan diperiksa berdasarkan ukuran barang.',
+                    : 'Pilih slot berdasarkan tanggal penitipan pada bagian atas.',
             style: const TextStyle(
               fontSize: 12,
               color: Color(0xFF89919C),
@@ -467,7 +759,7 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
             color: const Color(0xFFB9DCCB),
           ),
         ),
-        child: fotoBarang == null
+        child: fotoBarangBytes == null
             ? Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -491,8 +783,8 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      fotoBarang!,
+                    child: Image.memory(
+                      fotoBarangBytes!,
                       height: 160,
                       width: double.infinity,
                       fit: BoxFit.cover,
@@ -533,7 +825,19 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
             fontSize: 12,
           ),
         ),
-        const SizedBox(height: 12),
+        labelForm('Alamat lengkap penjemputan'),
+TextFormField(
+  controller: alamatPenjemputanController,
+  maxLines: 3,
+  textCapitalization: TextCapitalization.sentences,
+  decoration: dekorasiInput(
+    hint: 'Contoh: Jalan Ketintang No. 10, Surabaya',
+  ).copyWith(
+    prefixIcon: const Icon(Icons.location_on_outlined),
+    alignLabelWithHint: true,
+  ),
+),
+const SizedBox(height: 12),
         SizedBox(
           width: double.infinity,
           height: 48,
@@ -621,6 +925,16 @@ debugPrint('TIPE DATA: ${data.runtimeType}');
   }
 // VALIDASI DAN LANJUT KE HALAMAN DURASI
 void lanjutkan() {
+  if (fotoBarang == null || fotoBarangBytes == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Foto barang wajib ditambahkan terlebih dahulu.'),
+        backgroundColor: Colors.red,
+      ),
+    );
+    return;
+  }
+
   debugPrint('========== CEK LANJUTAN ==========');
 debugPrint('TEMPAT PENYIMPANAN: $tempatPenyimpanan');
 debugPrint('DAFTAR SLOT: $daftarSlot');
@@ -628,25 +942,18 @@ debugPrint('GPS PELANGGAN: $posisiPelanggan');
 debugPrint('=================================');
   if (!_formKey.currentState!.validate()) return;
 
-  if (kategoriBarang == null || ukuranBarang == null) {
+  if (kategoriBarang == null || ukuranBarang == null || slotTerpilih == null) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Pilih kategori dan ukuran barang terlebih dahulu.',
+          'Pilih kategori dan slot penyimpanan terlebih dahulu.',
         ),
       ),
     );
     return;
   }
 
-  if (posisiPelanggan == null) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Tentukan lokasi GPS terlebih dahulu.'),
-      ),
-    );
-    return;
-  }
+ 
 
   if (tempatPenyimpanan == null) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -682,42 +989,33 @@ debugPrint('=================================');
     return;
   }
 
-  // Cari slot sesuai ukuran barang
-  Map<String, dynamic>? slotTerpilih;
+  // Slot sudah dipilih dan diperiksa berdasarkan periode tanggal.
+  final slot = slotTerpilih!;
+  final sisaSlot = int.tryParse(slot['remaining']?.toString() ?? '') ?? 0;
+  final jumlahBarang = int.tryParse(jumlahController.text) ?? 1;
 
-  for (final item in daftarSlot) {
-    if (item is Map &&
-        item['size']?.toString() == ukuranBarang &&
-        (item['is_available'] == true ||
-            item['is_available']?.toString() == '1')) {
-      slotTerpilih = Map<String, dynamic>.from(item);
-      break;
-    }
-  }
-
-  if (slotTerpilih == null) {
+  if (sisaSlot < jumlahBarang) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Slot ukuran tersebut belum tersedia.'),
+        content: Text('Sisa kapasitas slot tidak mencukupi jumlah barang.'),
       ),
     );
     return;
   }
-  final storageSlotId =
-    int.tryParse(slotTerpilih['id'].toString());
 
-if (storageSlotId == null) {
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-      content: Text('ID slot penyimpanan tidak valid.'),
-    ),
-  );
-  return;
-}
+  final storageSlotId = int.tryParse(slot['id'].toString());
+  if (storageSlotId == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('ID slot penyimpanan tidak valid.'),
+      ),
+    );
+    return;
+  }
 
   // Ambil harga slot dari Laravel
   final hargaPerHari = (num.tryParse(
-    slotTerpilih['price_per_day'].toString(),
+    slot['price_per_day'].toString(),
   ) ?? 0).toInt();
 
   if (hargaPerHari <= 0) {
@@ -741,11 +1039,12 @@ if (storageSlotId == null) {
         berat: beratController.text,
         catatan: catatanController.text,
         foto: fotoBarang,
+        alamatPenjemputan: alamatPenjemputanController.text.trim(),
         
 
         // GPS pelanggan
-        latitude: posisiPelanggan!.latitude,
-        longitude: posisiPelanggan!.longitude,
+        latitude: posisiPelanggan?.latitude,
+        longitude: posisiPelanggan?.longitude,
 
         // Data tempat penyimpanan
         namaTempat:
@@ -758,7 +1057,9 @@ if (storageSlotId == null) {
         storagePlaceId: storagePlaceId,
         storageLatitude: storageLatitude,
         storageLongitude: storageLongitude,
-        storageSlotId: storageSlotId, 
+        storageSlotId: storageSlotId,
+        tanggalMulai: tanggalMulai,
+        tanggalSelesai: tanggalSelesai,
       ),
     ),
   );
@@ -828,23 +1129,23 @@ if (storageSlotId == null) {
         const SizedBox(height: 18),
 
         labelForm('Paket ukuran'),
-        Row(
-          children: [
-            pilihanUkuran('S', '1'),
-            const SizedBox(width: 8),
-            pilihanUkuran('M', '2'),
-            const SizedBox(width: 8),
-            pilihanUkuran('L', '4'),
-            const SizedBox(width: 8),
-            pilihanUkuran('XL', '8'),
-          ],
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'S: kecil • M: sedang • L: besar • XL: ekstra besar',
-          style: TextStyle(
-            fontSize: 11,
-            color: Color(0xFF89919C),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE6F4EE),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFB9DCCB)),
+          ),
+          child: Text(
+            ukuranBarang == null
+                ? 'Pilih slot penyimpanan terlebih dahulu.'
+                : 'Ukuran ${ukuranBarang!} dipilih dari slot tersedia.',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: ukuranBarang == null ? Colors.grey : hijau,
+            ),
           ),
         ),
         const SizedBox(height: 16),
@@ -947,6 +1248,8 @@ if (storageSlotId == null) {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            bagianKetersediaanSlot(),
+                            const SizedBox(height: 22),
                             const Text(
                               'Ceritakan barangmu',
                               style: TextStyle(
@@ -991,7 +1294,9 @@ if (storageSlotId == null) {
                               width: double.infinity,
                               height: 52,
                               child: ElevatedButton(
-                                onPressed: sedangMemuatTempat
+                                onPressed: sedangMemuatTempat ||
+                                        sedangMemuatKetersediaan ||
+                                        slotTerpilih == null
                                     ? null
                                     : lanjutkan,
                                 style: ElevatedButton.styleFrom(

@@ -1,8 +1,7 @@
-
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 
 class ApiService {
   // ==========================================
@@ -160,6 +159,29 @@ class ApiService {
   }
 
   // ==========================================
+  // CEK KETERSEDIAAN SLOT BERDASARKAN TANGGAL
+  // ==========================================
+
+  static Future<Map<String, dynamic>> checkSlotAvailability({
+    required int storagePlaceId,
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final start = startDate.toIso8601String().split('T').first;
+    final end = endDate.toIso8601String().split('T').first;
+
+    final uri = Uri.parse(
+      '$baseUrl/storage-places/$storagePlaceId/availability',
+    ).replace(queryParameters: {
+      'start_date': start,
+      'end_date': end,
+    });
+
+    final response = await http.get(uri, headers: headers);
+    return _handleResponse(response);
+  }
+
+  // ==========================================
   // SIMPAN PENGAJUAN PENITIPAN BARANG
   // ==========================================
 
@@ -174,7 +196,15 @@ class ApiService {
     String? itemDescription,
     double? estimatedWeight,
     String? specialNotes,
-    File? photo,
+    XFile? photo,
+
+    // Informasi metode pengiriman barang
+    String deliveryMethod = 'self',
+    String? pickupAddress,
+    double? pickupLatitude,
+    double? pickupLongitude,
+    double? distanceKm,
+    int deliveryFee = 0,
   }) async {
     final request = http.MultipartRequest(
       'POST',
@@ -194,6 +224,12 @@ class ApiService {
       'quantity': quantity.toString(),
       'start_date': startDate.toIso8601String().split('T')[0],
       'end_date': endDate.toIso8601String().split('T')[0],
+
+      // Metode serah terima dan biaya kurir
+      'delivery_method': deliveryMethod,
+      'delivery_fee': deliveryMethod == 'courier'
+          ? deliveryFee.toString()
+          : '0',
     });
 
     if (itemDescription != null) {
@@ -201,20 +237,39 @@ class ApiService {
     }
 
     if (estimatedWeight != null) {
-      request.fields['estimated_weight'] =
-          estimatedWeight.toString();
+      request.fields['estimated_weight'] = estimatedWeight.toString();
     }
 
     if (specialNotes != null) {
       request.fields['special_notes'] = specialNotes;
     }
 
+    // Alamat dan koordinat hanya dikirim jika menggunakan kurir.
+    if (deliveryMethod == 'courier') {
+      if (pickupAddress != null && pickupAddress.trim().isNotEmpty) {
+        request.fields['pickup_address'] = pickupAddress.trim();
+      }
+
+      if (pickupLatitude != null) {
+        request.fields['pickup_latitude'] = pickupLatitude.toString();
+      }
+
+      if (pickupLongitude != null) {
+        request.fields['pickup_longitude'] = pickupLongitude.toString();
+      }
+
+      if (distanceKm != null) {
+        request.fields['distance_km'] = distanceKm.toStringAsFixed(2);
+      }
+    }
+
     if (photo != null) {
       request.files.add(
-        await http.MultipartFile.fromPath(
-          'photo',
-          photo.path,
-        ),
+        http.MultipartFile.fromBytes(
+  'photo',
+  await photo.readAsBytes(),
+  filename: photo.name,
+)
       );
     }
 
@@ -279,41 +334,100 @@ class ApiService {
     return _handleResponse(response);
   }
 
+  // ==========================================
+  // MENGUBAH KATA SANDI PENGGUNA
+  // ==========================================
+
+  static Future<Map<String, dynamic>> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String newPasswordConfirmation,
+  }) async {
+    if (token == null) {
+      throw Exception(
+        'Token tidak ditemukan. Silakan login kembali.',
+      );
+    }
+
+    final response = await http.put(
+      Uri.parse('$baseUrl/change-password'),
+      headers: headers,
+      body: jsonEncode({
+        'current_password': currentPassword,
+        'new_password': newPassword,
+        'new_password_confirmation': newPasswordConfirmation,
+      }),
+    );
+
+    return _handleResponse(response);
+  }
 
   // ==========================================
   // MEMPERBARUI PROFIL PENGGUNA
   // ==========================================
 
-  static Future<Map<String, dynamic>> updateProfile({
-    required String name,
-    required String email,
-    String? phone,
-    String? address,
-  }) async {
-    if (token == null) {
-      throw Exception('Token tidak ditemukan. Silakan login kembali.');
-    }
+  
 
-    final response = await http.put(
-      Uri.parse('$baseUrl/profile'),
-      headers: headers,
-      body: jsonEncode({
-        'name': name,
-        'email': email,
-        'phone': phone,
-        'address': address,
-      }),
+static Future<Map<String, dynamic>> updateProfile({
+  required String name,
+  required String email,
+  String? phone,
+  String? address,
+  XFile? photo,
+}) async {
+  if (token == null) {
+    throw Exception(
+      'Token tidak ditemukan. Silakan login kembali.',
     );
-
-    final result = _handleResponse(response);
-
-    // Memperbarui data user di aplikasi
-    if (result['data'] is Map) {
-      user = Map<String, dynamic>.from(result['data']);
-    }
-
-    return result;
   }
+
+  final request = http.MultipartRequest(
+    'POST',
+    Uri.parse('$baseUrl/profile'),
+  );
+
+  request.headers.addAll({
+    'Accept': 'application/json',
+    'Authorization': 'Bearer $token',
+  });
+
+  // Menggunakan method spoofing untuk route PUT Laravel.
+  request.fields['_method'] = 'PUT';
+
+  request.fields['name'] = name;
+  request.fields['email'] = email;
+  request.fields['phone'] = phone ?? '';
+  request.fields['address'] = address ?? '';
+
+  // Mengirim foto jika pengguna memilih foto baru.
+  if (photo != null) {
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'photo',
+        await photo.readAsBytes(),
+        filename: photo.name,
+      ),
+    );
+  }
+
+  final streamedResponse = await request.send();
+
+  final response = await http.Response.fromStream(
+    streamedResponse,
+  );
+
+  final result = _handleResponse(response);
+
+  // Memperbarui data pengguna dengan respons Laravel.
+  if (result['data'] is Map) {
+    user = {
+      ...?user,
+      ...Map<String, dynamic>.from(result['data']),
+    };
+  }
+
+  return result;
+}
 
   // ==========================================
   // MENGAMBIL RIWAYAT PENITIPAN PELANGGAN
@@ -329,6 +443,83 @@ class ApiService {
     final response = await http.get(
       Uri.parse('$baseUrl/my-requests/$userId'),
       headers: headers,
+    );
+
+    return _handleResponse(response);
+  }
+
+  // ==========================================
+  // MENGAMBIL RIWAYAT PENITIPAN PENYEDIA
+  // ==========================================
+
+  static Future<Map<String, dynamic>> getOwnerHistory() async {
+    if (user == null || user!['id'] == null) {
+      throw Exception(
+        'Data penyedia belum tersedia. Silakan login kembali.',
+      );
+    }
+
+    if (token == null) {
+      throw Exception(
+        'Token tidak ditemukan. Silakan login kembali.',
+      );
+    }
+
+    final userId = user!['id'];
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/owner-history/$userId'),
+      headers: headers,
+    );
+
+    return _handleResponse(response);
+  }
+
+  // ==========================================
+  // MENGAMBIL PERMOHONAN MASUK PENYEDIA
+  // ==========================================
+
+  static Future<Map<String, dynamic>> getIncomingRequests() async {
+    if (user == null || user!['id'] == null) {
+      throw Exception('Data penyedia belum tersedia. Silakan login kembali.');
+    }
+
+    if (token == null) {
+      throw Exception('Token tidak ditemukan. Silakan login kembali.');
+    }
+
+    final userId = user!['id'];
+
+    final response = await http.get(
+      Uri.parse('$baseUrl/incoming-requests/$userId'),
+      headers: headers,
+    );
+
+    return _handleResponse(response);
+  }
+
+  // ==========================================
+  // CHECK-IN DAN CHECK-OUT OLEH PENYEDIA
+  // ==========================================
+
+  static Future<Map<String, dynamic>> updateOwnerRequestStatus({
+    required int requestId,
+    required String status,
+  }) async {
+    if (token == null) {
+      throw Exception('Token tidak ditemukan. Silakan login kembali.');
+    }
+
+    if (!['checked_in', 'checked_out'].contains(status)) {
+      throw Exception('Status penitipan tidak valid.');
+    }
+
+    final response = await http.patch(
+      Uri.parse('$baseUrl/storage-requests/$requestId/status'),
+      headers: headers,
+      body: jsonEncode({
+        'status': status,
+      }),
     );
 
     return _handleResponse(response);

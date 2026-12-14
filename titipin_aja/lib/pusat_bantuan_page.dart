@@ -9,8 +9,8 @@ class PusatBantuanPage extends StatelessWidget {
   static const Color accentYellow = Color(0xFFF5B700);
   static const Color backgroundColor = Color(0xFFF3F4F6);
 
-  // Ganti dengan nomor WhatsApp admin TitipinAja.
-  // Gunakan format 628xxxxxxxxxx tanpa tanda + atau 0 di depan.
+  // Ganti dengan nomor WhatsApp admin yang sebenarnya.
+  // Format: 628xxxxxxxxxx
   static const String nomorAdmin = '6281234567890';
 
   final List<Map<String, dynamic>> topikBantuan = const [
@@ -64,12 +64,18 @@ class PusatBantuanPage extends StatelessWidget {
     },
   ];
 
-  Future<void> hubungiAdmin(BuildContext context, String pesan) async {
-    final nomor = nomorAdmin;
+  // ==========================================
+  // HUBUNGI ADMIN WHATSAPP
+  // ==========================================
+
+  Future<void> hubungiAdmin(
+    BuildContext context,
+    String pesan,
+  ) async {
     final encodedMessage = Uri.encodeComponent(pesan);
 
     final url = Uri.parse(
-      'https://wa.me/$nomor?text=$encodedMessage',
+      'https://wa.me/$nomorAdmin?text=$encodedMessage',
     );
 
     try {
@@ -89,22 +95,42 @@ class PusatBantuanPage extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Terjadi kesalahan saat membuka WhatsApp.'),
+            content: Text(
+              'Terjadi kesalahan saat membuka WhatsApp.',
+            ),
           ),
         );
       }
     }
   }
 
+  // ==========================================
+  // BUILD HALAMAN
+  // ==========================================
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
+
+      // APP BAR: HANYA SATU, DENGAN TOMBOL KEMBALI
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
         surfaceTintColor: Colors.white,
         automaticallyImplyLeading: false,
+        leadingWidth: 56,
+
+        leading: IconButton(
+          icon: const Icon(
+            Icons.arrow_back,
+            color: primaryGreen,
+          ),
+          onPressed: () {
+            Navigator.of(context).maybePop();
+          },
+        ),
+
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -127,6 +153,7 @@ class PusatBantuanPage extends StatelessWidget {
             ),
           ],
         ),
+
         actions: const [
           Padding(
             padding: EdgeInsets.only(right: 18),
@@ -138,6 +165,8 @@ class PusatBantuanPage extends StatelessWidget {
           ),
         ],
       ),
+
+      // BODY
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
         children: [
@@ -149,9 +178,10 @@ class PusatBantuanPage extends StatelessWidget {
               color: Color(0xFF202332),
             ),
           ),
+
           const SizedBox(height: 14),
 
-          // Banner WhatsApp
+          // BANNER WHATSAPP
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -166,7 +196,9 @@ class PusatBantuanPage extends StatelessWidget {
                   color: Colors.white,
                   size: 30,
                 ),
+
                 const SizedBox(height: 16),
+
                 const Text(
                   'Butuh bantuan?',
                   style: TextStyle(
@@ -175,7 +207,9 @@ class PusatBantuanPage extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+
                 const SizedBox(height: 10),
+
                 const Text(
                   'Admin Titipin Aja dapat membantu pertanyaan seputar penitipan, pembayaran, kode penitipan, dan kendala akun.',
                   style: TextStyle(
@@ -184,7 +218,9 @@ class PusatBantuanPage extends StatelessWidget {
                     height: 1.5,
                   ),
                 ),
+
                 const SizedBox(height: 18),
+
                 SizedBox(
                   width: double.infinity,
                   height: 42,
@@ -218,7 +254,7 @@ class PusatBantuanPage extends StatelessWidget {
 
           const SizedBox(height: 14),
 
-          // Daftar topik bantuan
+          // DAFTAR TOPIK BANTUAN
           Container(
             padding: const EdgeInsets.all(13),
             decoration: BoxDecoration(
@@ -242,6 +278,7 @@ class PusatBantuanPage extends StatelessWidget {
                     ),
                   ),
                 ),
+
                 ...topikBantuan.map((topik) {
                   return ExpansionTile(
                     tilePadding: const EdgeInsets.symmetric(
@@ -254,6 +291,7 @@ class PusatBantuanPage extends StatelessWidget {
                       5,
                       12,
                     ),
+
                     leading: Container(
                       width: 38,
                       height: 38,
@@ -267,6 +305,7 @@ class PusatBantuanPage extends StatelessWidget {
                         size: 21,
                       ),
                     ),
+
                     title: Text(
                       topik['judul'] as String,
                       style: const TextStyle(
@@ -275,6 +314,7 @@ class PusatBantuanPage extends StatelessWidget {
                         color: Color(0xFF202332),
                       ),
                     ),
+
                     subtitle: Text(
                       topik['deskripsi'] as String,
                       style: const TextStyle(
@@ -283,6 +323,7 @@ class PusatBantuanPage extends StatelessWidget {
                         height: 1.4,
                       ),
                     ),
+
                     children: [
                       Text(
                         topik['detail'] as String,
@@ -292,7 +333,9 @@ class PusatBantuanPage extends StatelessWidget {
                           height: 1.5,
                         ),
                       ),
+
                       const SizedBox(height: 8),
+
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(

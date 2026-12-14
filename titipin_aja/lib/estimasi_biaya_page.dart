@@ -1,8 +1,8 @@
-
-import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'api_service.dart';
 import 'pembayaran_page.dart';
+import 'dart:typed_data';
 
 
 class EstimasiBiayaPage extends StatefulWidget {
@@ -28,13 +28,14 @@ required this.storageLatitude,
 required this.storageLongitude,
     this.jarakKm,
     this.alamatTempat,
+    this.alamatPenjemputan = '',
   });
 
  final String namaBarang;
 final String kategori;
 final String berat;
 final String catatan;
-final File? foto;
+final XFile? foto;
 final String namaTempat;
   final String ukuranSlot;
   final int hargaPerHari;
@@ -52,6 +53,7 @@ final double storageLongitude;
 
   final double? jarakKm;
   final String? alamatTempat;
+  final String alamatPenjemputan;
 
   @override
   State<EstimasiBiayaPage> createState() =>
@@ -336,7 +338,9 @@ class _EstimasiBiayaPageState extends State<EstimasiBiayaPage> {
 
                       if (widget.alamatTempat != null &&
                           widget.alamatTempat!.isNotEmpty)
-                        _baris('Alamat', widget.alamatTempat!),
+                        _baris('Alamat tempat penyimpanan', widget.alamatTempat!),
+                      if (widget.metodeSerah == 'courier')
+                        _baris('Alamat penjemputan', widget.alamatPenjemputan),
 
                       _baris('Ukuran slot', widget.ukuranSlot),
                       _baris('Jumlah barang', '${widget.jumlah}'),
@@ -550,6 +554,16 @@ onPressed: (jarakBelumAda || sedangMenghitung)
         final messenger = ScaffoldMessenger.of(context);
 
         try {
+          if (widget.metodeSerah == 'courier' &&
+              widget.alamatPenjemputan.trim().isEmpty) {
+            messenger.showSnackBar(
+              const SnackBar(
+                content: Text('Alamat penjemputan harus diisi.'),
+              ),
+            );
+            return;
+          }
+
           final hasil = await ApiService.createStorageRequest(
             storagePlaceId: widget.storagePlaceId,
             storageSlotId: widget.storageSlotId,
@@ -563,6 +577,22 @@ onPressed: (jarakBelumAda || sedangMenghitung)
             ),
             specialNotes: widget.catatan,
             photo: widget.foto,
+            deliveryMethod: widget.metodeSerah,
+            pickupAddress: widget.metodeSerah == 'courier'
+                ? widget.alamatPenjemputan
+                : null,
+            pickupLatitude: widget.metodeSerah == 'courier'
+                ? widget.customerLatitude
+                : null,
+            pickupLongitude: widget.metodeSerah == 'courier'
+                ? widget.customerLongitude
+                : null,
+            distanceKm: widget.metodeSerah == 'courier'
+                ? jarakKm
+                : null,
+            deliveryFee: widget.metodeSerah == 'courier'
+    ? (biayaKurir ?? 0)
+    : 0,
           );
 
           if (!mounted) return;

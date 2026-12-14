@@ -1,9 +1,12 @@
 
 import 'package:flutter/material.dart';
+
 import 'api_service.dart';
+import 'login_page.dart';
 import 'edit_profil_page.dart';
-import 'syarat_ketentuan_page.dart';
+import 'keamanan_akun_page.dart';
 import 'pusat_bantuan_page.dart';
+import 'syarat_ketentuan_page.dart';
 
 class ProfilPage extends StatefulWidget {
   const ProfilPage({super.key});
@@ -16,6 +19,10 @@ class _ProfilPageState extends State<ProfilPage> {
   static const Color primaryGreen = Color(0xFF1F7A5A);
   static const Color accentYellow = Color(0xFFF5B700);
   static const Color backgroundColor = Color(0xFFF3F4F6);
+
+  // ==========================================
+  // DATA PENGGUNA YANG SEDANG LOGIN
+  // ==========================================
 
   Map<String, dynamic> get user {
     return Map<String, dynamic>.from(ApiService.user ?? {});
@@ -33,6 +40,92 @@ class _ProfilPageState extends State<ProfilPage> {
       '-';
 
   // ==========================================
+  // URL FOTO PROFIL DARI LARAVEL
+  // ==========================================
+
+  String? get fotoProfilUrl {
+    final path = user['profile_photo_path']?.toString();
+
+    if (path == null || path.isEmpty) {
+      return null;
+    }
+
+    // Jika backend sudah mengembalikan URL lengkap.
+    if (path.startsWith('http://') ||
+        path.startsWith('https://')) {
+      return path;
+    }
+
+    final serverUrl =
+        ApiService.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+
+    final cleanPath = path.startsWith('/')
+        ? path.substring(1)
+        : path;
+
+    return '$serverUrl/storage/$cleanPath';
+  }
+
+  // ==========================================
+  // INISIAL NAMA
+  // ==========================================
+
+  String get inisial {
+    final namaPengguna = nama.trim();
+
+    if (namaPengguna.isEmpty) {
+      return 'U';
+    }
+
+    return namaPengguna.substring(0, 1).toUpperCase();
+  }
+
+  // ==========================================
+  // WIDGET FOTO PROFIL
+  // ==========================================
+
+  
+Widget widgetFotoProfil() {
+  final url = fotoProfilUrl;
+
+  return CircleAvatar(
+    radius: 38,
+    backgroundColor: accentYellow,
+    child: ClipOval(
+      child: url != null
+          ? Image.network(
+              '$url?v=${Uri.encodeComponent(user['profile_photo_path']?.toString() ?? '')}',
+              width: 76,
+              height: 76,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return widgetInisial();
+              },
+            )
+          : widgetInisial(),
+    ),
+  );
+}
+
+
+  Widget widgetInisial() {
+    return Container(
+      width: 76,
+      height: 76,
+      alignment: Alignment.center,
+      color: accentYellow,
+      child: Text(
+        inisial,
+        style: const TextStyle(
+          fontSize: 25,
+          fontWeight: FontWeight.bold,
+          color: Colors.white,
+        ),
+      ),
+    );
+  }
+
+  // ==========================================
   // LOGOUT
   // ==========================================
 
@@ -46,9 +139,7 @@ class _ProfilPageState extends State<ProfilPage> {
           ),
           title: const Text(
             'Keluar dari Akun?',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-            ),
+            style: TextStyle(fontWeight: FontWeight.bold),
           ),
           content: const Text(
             'Apakah kamu yakin ingin keluar dari akun TitipinAja?',
@@ -60,9 +151,7 @@ class _ProfilPageState extends State<ProfilPage> {
               },
               child: const Text(
                 'Batal',
-                style: TextStyle(
-                  color: primaryGreen,
-                ),
+                style: TextStyle(color: primaryGreen),
               ),
             ),
             ElevatedButton(
@@ -82,51 +171,64 @@ class _ProfilPageState extends State<ProfilPage> {
 
     if (yakin != true || !mounted) return;
 
+    // Coba logout dari server. Jika request gagal, pengguna tetap
+    // dikeluarkan dari aplikasi dan diarahkan ke halaman Login.
     try {
       await ApiService.logout();
-
-      if (!mounted) return;
-
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        '/',
-        (route) => false,
-      );
     } catch (e) {
+      debugPrint('Logout API gagal: $e');
+    } finally {
+      // Pastikan data sesi lokal selalu dibersihkan.
+      ApiService.token = null;
+      ApiService.user = null;
+
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Gagal keluar dari akun: $e'),
+      // Buka LoginPage secara langsung dan hapus seluruh halaman
+      // sebelumnya agar tombol Back tidak kembali ke halaman profil.
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (context) => const LoginPage(),
         ),
+        (route) => false,
       );
     }
   }
 
   // ==========================================
-  // MEMBUKA HALAMAN EDIT PROFIL
+  // EDIT PROFIL
   // ==========================================
 
   Future<void> bukaEditProfil() async {
-  debugPrint('TOMBOL EDIT PROFIL DIKLIK');
+    final hasil = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const EditProfilPage(),
+      ),
+    );
 
-  final hasil = await Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) {
-        debugPrint('HALAMAN EDIT PROFIL DIBUKA');
-        return const EditProfilPage();
-      },
-    ),
-  );
+    if (!mounted) return;
 
-  if (hasil == true && mounted) {
-    setState(() {});
+    if (hasil == true) {
+      setState(() {});
+    }
   }
-}
 
   // ==========================================
-  // MEMBUKA HALAMAN SYARAT DAN KETENTUAN
+  // PUSAT BANTUAN
+  // ==========================================
+
+  void bukaPusatBantuan() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const PusatBantuanPage(),
+      ),
+    );
+  }
+
+  // ==========================================
+  // SYARAT DAN KETENTUAN
   // ==========================================
 
   void bukaSyaratKetentuan() {
@@ -146,10 +248,6 @@ class _ProfilPageState extends State<ProfilPage> {
   Widget build(BuildContext context) {
     final namaTampilan = nama;
 
-    final inisial = namaTampilan.trim().isNotEmpty
-        ? namaTampilan.trim().substring(0, 1).toUpperCase()
-        : 'U';
-
     return Scaffold(
       backgroundColor: backgroundColor,
 
@@ -157,7 +255,7 @@ class _ProfilPageState extends State<ProfilPage> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        surfaceTintColor: Colors.white,
+        automaticallyImplyLeading: false,
         title: const Text(
           'Profil Saya',
           style: TextStyle(
@@ -178,9 +276,10 @@ class _ProfilPageState extends State<ProfilPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // ==================================
+
+          // ======================================
           // KARTU PROFIL
-          // ==================================
+          // ======================================
 
           Container(
             padding: const EdgeInsets.all(20),
@@ -196,21 +295,13 @@ class _ProfilPageState extends State<ProfilPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CircleAvatar(
-                  radius: 32,
-                  backgroundColor: accentYellow,
-                  child: Text(
-                    inisial,
-                    style: const TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
+
+                // FOTO PROFIL
+                widgetFotoProfil(),
 
                 const SizedBox(height: 16),
 
+                // NAMA
                 Text(
                   namaTampilan,
                   style: const TextStyle(
@@ -222,6 +313,7 @@ class _ProfilPageState extends State<ProfilPage> {
 
                 const SizedBox(height: 5),
 
+                // EMAIL
                 Text(
                   email,
                   style: const TextStyle(
@@ -232,6 +324,7 @@ class _ProfilPageState extends State<ProfilPage> {
 
                 const SizedBox(height: 15),
 
+                // ROLE
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -241,9 +334,11 @@ class _ProfilPageState extends State<ProfilPage> {
                     color: accentYellow,
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Text(
-                    'Akun Pelanggan',
-                    style: TextStyle(
+                  child: Text(
+                    user['role']?.toString() == 'penyedia'
+                        ? 'Akun Penyedia'
+                        : 'Akun Pelanggan',
+                    style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 11,
                     ),
@@ -255,9 +350,9 @@ class _ProfilPageState extends State<ProfilPage> {
 
           const SizedBox(height: 22),
 
-          // ==================================
+          // ======================================
           // INFORMASI AKUN
-          // ==================================
+          // ======================================
 
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -307,9 +402,9 @@ class _ProfilPageState extends State<ProfilPage> {
 
           const SizedBox(height: 22),
 
-          // ==================================
+          // ======================================
           // PENGATURAN DAN BANTUAN
-          // ==================================
+          // ======================================
 
           const Text(
             'Pengaturan & bantuan',
@@ -321,66 +416,50 @@ class _ProfilPageState extends State<ProfilPage> {
 
           const SizedBox(height: 12),
 
+          // DATA PRIBADI
           _menuItem(
             Icons.person_outline,
             'Data pribadi',
             'Informasi akun dan kontak',
+            onTap: bukaEditProfil,
           ),
 
+          // KEAMANAN AKUN
           _menuItem(
             Icons.lock_outline,
             'Keamanan akun',
             'Pengaturan keamanan akun',
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const KeamananAkunPage(),
+                ),
+              );
+            },
           ),
 
-     _menuItem(
-  Icons.support_agent,
-  'Pusat bantuan',
-  'Hubungi tim bantuan TitipinAja',
-  onTap: () {
-    debugPrint('PUSAT BANTUAN DIKLIK');
+          // PUSAT BANTUAN
+          _menuItem(
+            Icons.support_agent,
+            'Pusat bantuan',
+            'Hubungi tim bantuan TitipinAja',
+            onTap: bukaPusatBantuan,
+          ),
 
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) {
-          debugPrint('HALAMAN PUSAT BANTUAN DIBUKA');
-          return const PusatBantuanPage();
-        },
-      ),
-    ).then((value) {
-      debugPrint('HALAMAN PUSAT BANTUAN DITUTUP');
-    });
-  },
-),
-
-          // MENU SYARAT DAN KETENTUAN
-
+          // SYARAT DAN KETENTUAN
           _menuItem(
             Icons.description_outlined,
             'Syarat & Ketentuan',
             'Ketentuan penggunaan layanan',
-           onTap: () {
-  debugPrint('1. MENU SYARAT KETENTUAN DIKLIK');
-
-  Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (context) {
-        debugPrint('2. HALAMAN SYARAT KETENTUAN DIBUAT');
-        return const SyaratKetentuanPage();
-      },
-    ),
-  ).then((value) {
-    debugPrint('3. HALAMAN DITUTUP: $value');
-  });
-},
-            
+            onTap: bukaSyaratKetentuan,
           ),
 
           const SizedBox(height: 25),
 
-          // ==================================
-          // TOMBOL LOGOUT
-          // ==================================
+          // ======================================
+          // LOGOUT
+          // ======================================
 
           SizedBox(
             width: double.infinity,
@@ -397,9 +476,7 @@ class _ProfilPageState extends State<ProfilPage> {
               ),
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.red,
-                side: const BorderSide(
-                  color: Colors.red,
-                ),
+                side: const BorderSide(color: Colors.red),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),

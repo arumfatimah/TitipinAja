@@ -5,8 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-class StorageRequest extends Model
 
+class StorageRequest extends Model
 {
     protected $fillable = [
         'user_id',
@@ -22,13 +22,16 @@ class StorageRequest extends Model
         'special_notes',
         'start_date',
         'end_date',
+        'delivery_method',
+        'pickup_address',
+        'pickup_latitude',
+        'pickup_longitude',
+        'distance_km',
+        'delivery_fee',
         'total_price',
         'status',
     ];
-public function payment(): HasOne
-{
-    return $this->hasOne(Payment::class);
-}
+
     protected function casts(): array
     {
         return [
@@ -36,8 +39,17 @@ public function payment(): HasOne
             'quantity' => 'integer',
             'start_date' => 'date',
             'end_date' => 'date',
+            'pickup_latitude' => 'decimal:7',
+            'pickup_longitude' => 'decimal:7',
+            'distance_km' => 'decimal:2',
+            'delivery_fee' => 'integer',
             'total_price' => 'integer',
         ];
+    }
+
+    public function payment(): HasOne
+    {
+        return $this->hasOne(Payment::class);
     }
 
     public function user(): BelongsTo

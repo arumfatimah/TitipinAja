@@ -94,6 +94,12 @@ class StoragePlaceController extends Controller
     // MEMBUAT TEMPAT PENYIMPANAN
     // ==========================================
 
+   
+    // ==========================================
+    // MEMBUAT TEMPAT PENYIMPANAN
+    // SATU PENYEDIA HANYA BOLEH MEMILIKI SATU TEMPAT
+    // ==========================================
+
     public function store(Request $request)
     {
         // Identitas penyedia berasal dari token login
@@ -108,9 +114,82 @@ class StoragePlaceController extends Controller
             'longitude' => 'nullable|numeric|between:-180,180',
         ]);
 
-        $place = DB::transaction(function () use ($validated, $user) {
+        $result = DB::transaction(function () use ($validated, $user) {
 
-            // Membuat satu tempat penyimpanan
+            // Mengunci baris user agar dua request bersamaan
+            // tidak membuat tempat penyimpanan ganda.
+            DB::table('users')
+                ->where('id', $user->id)
+                ->lockForUpdate()
+                ->first();
+
+            // Periksa apakah penyedia sudah mempunyai tempat
+            $place = StoragePlace::where('user_id', $user->id)
+                ->lockForUpdate()
+                ->first();
+
+            // Jika tempat sudah ada, jangan membuat tempat baru.
+            if ($place) {
+
+                // Konfigurasi empat ukuran slot
+                $slotConfigurations = [
+                    [
+                        'slot_name' => 'Slot S',
+                        'size' => 'S',
+                        'capacity' => 10,
+                        'price_per_day' => 8000,
+                    ],
+                    [
+                        'slot_name' => 'Slot M',
+                        'size' => 'M',
+                        'capacity' => 10,
+                        'price_per_day' => 10000,
+                    ],
+                    [
+                        'slot_name' => 'Slot L',
+                        'size' => 'L',
+                        'capacity' => 10,
+                        'price_per_day' => 12000,
+                    ],
+                    [
+                        'slot_name' => 'Slot XL',
+                        'size' => 'XL',
+                        'capacity' => 10,
+                        'price_per_day' => 15000,
+                    ],
+                ];
+
+                // Buat hanya slot yang belum tersedia.
+                // Slot lama tidak ditimpa agar data okupansi
+                // dan konfigurasi yang sudah ada tetap terjaga.
+                foreach ($slotConfigurations as $configuration) {
+
+                    $slotExists = $place->storageSlots()
+                        ->where('size', $configuration['size'])
+                        ->exists();
+
+                    if (!$slotExists) {
+                        $place->storageSlots()->create([
+                            'slot_name' => $configuration['slot_name'],
+                            'size' => $configuration['size'],
+                            'capacity' => $configuration['capacity'],
+                            'occupied' => 0,
+                            'price_per_day' => $configuration['price_per_day'],
+                            'is_available' => true,
+                        ]);
+                    }
+                }
+
+                return [
+                    'place' => $place->load([
+                        'user',
+                        'storageSlots'
+                    ]),
+                    'created' => false,
+                ];
+            }
+
+            // Jika belum mempunyai tempat, buat tempat baru.
             $place = StoragePlace::create([
                 'user_id' => $user->id,
                 'name' => $validated['name'],
@@ -164,17 +243,22 @@ class StoragePlaceController extends Controller
                 ]);
             }
 
-            return $place;
+            return [
+                'place' => $place->load([
+                    'user',
+                    'storageSlots'
+                ]),
+                'created' => true,
+            ];
         });
 
         return response()->json([
             'success' => true,
-            'message' => 'Tempat penyimpanan dan empat kategori slot berhasil dibuat.',
-            'data' => $place->load([
-                'user',
-                'storageSlots'
-            ])
-        ], 201);
+            'message' => $result['created']
+                ? 'Tempat penyimpanan dan empat kategori slot berhasil dibuat.'
+                : 'Tempat penyimpanan sudah tersedia. Data tempat lama digunakan.',
+            'data' => $result['place'],
+        ], $result['created'] ? 201 : 200);
     }
 
     // ==========================================

@@ -11,16 +11,14 @@ use Illuminate\Support\Str;
 class PaymentController extends Controller
 {
     // ==========================================
-    // MEMBUAT TAGIHAN PEMBAYARAN
+    // MEMBUAT TAGIHAN PEMBAYARAN QRIS
+    // PEMBAYARAN WAJIB 100%
     // ==========================================
 
     public function store(Request $request, $id)
     {
         $validated = $request->validate([
-            'payment_method' => [
-                'required',
-                'in:bank_transfer,e_wallet',
-            ],
+            'payment_method' => 'required|in:qris',
         ]);
 
         return DB::transaction(function () use (
@@ -29,8 +27,10 @@ class PaymentController extends Controller
             $validated
         ) {
 
-            // Mengunci pemesanan agar tidak diproses bersamaan
-            $storageRequest = StorageRequest::where('user_id', $request->user()->id)
+            $storageRequest = StorageRequest::where(
+                'user_id',
+                $request->user()->id
+            )
                 ->lockForUpdate()
                 ->find($id);
 
@@ -48,37 +48,68 @@ class PaymentController extends Controller
                 ], 422);
             }
 
-            // Memeriksa apakah tagihan sudah pernah dibuat
+            $amount = (int) round(
+                (float) $storageRequest->total_price
+            );
+
+            if ($amount <= 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Total pembayaran tidak valid.',
+                ], 422);
+            }
+
             $existingPayment = Payment::where(
                 'storage_request_id',
                 $storageRequest->id
-            )->lockForUpdate()->first();
+            )
+                ->lockForUpdate()
+                ->first();
 
             if ($existingPayment) {
+
+                if ($existingPayment->status === 'pending') {
+                    $existingPayment->update([
+                        'payment_method' => 'qris',
+                        'amount' => $amount,
+                    ]);
+                }
+
                 return response()->json([
                     'success' => true,
                     'message' => 'Tagihan pembayaran sudah tersedia.',
-                    'data' => $existingPayment->load('storageRequest'),
+                    'data' => $existingPayment
+                        ->fresh()
+                        ->load([
+                            'storageRequest.storagePlace',
+                            'storageRequest.storageSlot',
+                        ]),
                 ]);
             }
 
-            // Membuat tagihan baru
             $payment = Payment::create([
                 'storage_request_id' => $storageRequest->id,
-                'payment_code' => 'PAY-' . Str::upper(Str::random(10)),
-                'payment_method' => $validated['payment_method'],
-                'amount' => $storageRequest->total_price,
+                'payment_code' => 'PAY-' . Str::upper(
+                    Str::random(10)
+                ),
+                'payment_method' => 'qris',
+                'amount' => $amount,
                 'status' => 'pending',
                 'expires_at' => now()->addHours(24),
             ]);
 
             return response()->json([
                 'success' => true,
-                'message' => 'Tagihan pembayaran berhasil dibuat.',
-                'data' => $payment->load('storageRequest'),
+                'message' => 'Tagihan QRIS berhasil dibuat.',
+                'data' => $payment
+                    ->load([
+                        'storageRequest.storagePlace',
+                        'storageRequest.storageSlot',
+                    ]),
             ], 201);
         });
     }
+
 
     // ==========================================
     // MELIHAT DETAIL PEMBAYARAN
@@ -86,9 +117,15 @@ class PaymentController extends Controller
 
     public function show(Request $request, $id)
     {
-        $payment = Payment::with('storageRequest')
+        $payment = Payment::with([
+            'storageRequest.storagePlace',
+            'storageRequest.storageSlot',
+        ])
             ->whereHas('storageRequest', function ($query) use ($request) {
-                $query->where('user_id', $request->user()->id);
+                $query->where(
+                    'user_id',
+                    $request->user()->id
+                );
             })
             ->find($id);
 
@@ -106,16 +143,22 @@ class PaymentController extends Controller
         ]);
     }
 
+
     // ==========================================
-    // SIMULASI PEMBAYARAN BERHASIL
-    // PEMBAYARAN DAN PEMESANAN OTOMATIS DISETUJUI
+    // SIMULASI PEMBAYARAN QRIS BERHASIL
+    // KHUSUS DEVELOPMENT
+    // PEMBAYARAN DAN PENITIPAN DISETUJUI OTOMATIS
     // ==========================================
 
     public function simulateSuccess(Request $request, $id)
     {
+        abort_unless(
+            app()->environment(['local', 'testing']),
+            404
+        );
+
         return DB::transaction(function () use ($request, $id) {
 
-            // Mencari tagihan pembayaran
             $paymentData = Payment::find($id);
 
             if (!$paymentData) {
@@ -125,13 +168,12 @@ class PaymentController extends Controller
                 ], 404);
             }
 
-            // Mengunci pemesanan milik pelanggan
             $storageRequest = StorageRequest::where(
                 'user_id',
                 $request->user()->id
             )
-            ->lockForUpdate()
-            ->find($paymentData->storage_request_id);
+                ->lockForUpdate()
+                ->find($paymentData->storage_request_id);
 
             if (!$storageRequest) {
                 return response()->json([
@@ -140,7 +182,6 @@ class PaymentController extends Controller
                 ], 404);
             }
 
-            // Mengunci data pembayaran
             $payment = Payment::whereKey($id)
                 ->lockForUpdate()
                 ->first();
@@ -152,27 +193,37 @@ class PaymentController extends Controller
                 ], 404);
             }
 
-            // Jika sudah lunas dan disetujui, tidak diproses ulang
+            if ($payment->payment_method !== 'qris') {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Metode pembayaran bukan QRIS.',
+                ], 422);
+            }
+
+            // Jika pembayaran sudah lunas
             if (
                 $payment->status === 'paid' &&
                 $storageRequest->status === 'approved'
             ) {
                 return response()->json([
                     'success' => true,
-                    'message' => 'Pembayaran sudah lunas dan pemesanan sudah disetujui.',
-                    'data' => $payment->fresh()->load('storageRequest'),
+                    'message' => 'Pembayaran sudah lunas dan permohonan sudah disetujui.',
+                    'data' => $payment
+                        ->fresh()
+                        ->load([
+                            'storageRequest.storagePlace',
+                            'storageRequest.storageSlot',
+                        ]),
                 ]);
             }
 
-            // Memastikan pemesanan masih menunggu pembayaran
             if ($storageRequest->status !== 'pending') {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Pemesanan tidak dapat diproses karena statusnya bukan pending.',
+                    'message' => 'Permohonan tidak dapat diproses karena statusnya bukan pending.',
                 ], 422);
             }
 
-            // Memastikan pembayaran belum diproses sebelumnya
             if ($payment->status !== 'pending') {
                 return response()->json([
                     'success' => false,
@@ -180,11 +231,24 @@ class PaymentController extends Controller
                 ], 422);
             }
 
-            // Memeriksa batas waktu pembayaran
-            if ($payment->expires_at && $payment->expires_at->isPast()) {
+            if (
+                $payment->expires_at &&
+                $payment->expires_at->isPast()
+            ) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Batas waktu pembayaran telah berakhir.',
+                ], 422);
+            }
+
+            $expectedAmount = (int) round(
+                (float) $storageRequest->total_price
+            );
+
+            if ((int) $payment->amount !== $expectedAmount) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Nominal pembayaran tidak sesuai dengan total biaya penitipan.',
                 ], 422);
             }
 
@@ -194,15 +258,23 @@ class PaymentController extends Controller
                 'paid_at' => now(),
             ]);
 
-            // 2. Otomatis menyetujui pemesanan
+            // 2. Menyetujui permohonan
             $storageRequest->update([
                 'status' => 'approved',
             ]);
 
+            // 3. Mengambil data pembayaran beserta relasinya
+            $payment->refresh();
+
+            $payment->load([
+                'storageRequest.storagePlace',
+                'storageRequest.storageSlot',
+            ]);
+
             return response()->json([
                 'success' => true,
-                'message' => 'Pembayaran berhasil. Pemesanan otomatis disetujui.',
-                'data' => $payment->fresh()->load('storageRequest'),
+                'message' => 'Pembayaran berhasil. Permohonan penitipan otomatis disetujui.',
+                'data' => $payment,
             ]);
         });
     }

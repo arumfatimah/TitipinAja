@@ -1,8 +1,8 @@
 
-import 'dart:io';
-
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'estimasi_biaya_page.dart';
+import 'dart:typed_data';
 
 class PilihDurasiPage extends StatefulWidget {
   final String namaBarang;
@@ -11,19 +11,21 @@ class PilihDurasiPage extends StatefulWidget {
   final String ukuran;
   final String berat;
   final String catatan;
-  final File? foto;
+  final XFile? foto;
   final double? latitude;
   final double? longitude;
 
   // Data tempat dan tarif dari Laravel
   final String namaTempat;
   final String alamatTempat;
-  final int hargaPerHari;
+final String alamatPenjemputan;
+final int hargaPerHari;
   final int storagePlaceId;
   final int storageSlotId;
   final double storageLatitude;
   final double storageLongitude;
-  
+  final DateTime tanggalMulai;
+  final DateTime tanggalSelesai;
 
   const PilihDurasiPage({
     super.key,
@@ -36,13 +38,16 @@ class PilihDurasiPage extends StatefulWidget {
     this.foto,
     this.latitude,
     this.longitude,
-    this.namaTempat = '',
-    this.alamatTempat = '',
-    this.hargaPerHari = 0,
+   this.namaTempat = '',
+this.alamatTempat = '',
+this.alamatPenjemputan = '',
+this.hargaPerHari = 0,
     required this.storagePlaceId,
-required this.storageSlotId,
-required this.storageLatitude,
-required this.storageLongitude,
+    required this.storageSlotId,
+    required this.storageLatitude,
+    required this.storageLongitude,
+    required this.tanggalMulai,
+    required this.tanggalSelesai,
   });
 
   @override
@@ -52,7 +57,7 @@ required this.storageLongitude,
 class _PilihDurasiPageState extends State<PilihDurasiPage> {
   final Color hijau = const Color(0xFF1F7A5A);
 
-  DateTime tanggalMulai = DateUtils.dateOnly(DateTime.now());
+  late DateTime tanggalMulai;
   late DateTime tanggalSelesai;
 
   String metodeSerah = 'self';
@@ -63,173 +68,81 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
   @override
   void initState() {
     super.initState();
-    tanggalSelesai = tanggalMulai.add(
-      const Duration(days: 7),
-    );
+    tanggalMulai = DateUtils.dateOnly(widget.tanggalMulai);
+    tanggalSelesai = DateUtils.dateOnly(widget.tanggalSelesai);
   }
 
   String formatTanggal(DateTime tanggal) {
-    return '${tanggal.month.toString().padLeft(2, '0')}/'
-        '${tanggal.day.toString().padLeft(2, '0')}/'
+    return '${tanggal.day.toString().padLeft(2, '0')}/'
+        '${tanggal.month.toString().padLeft(2, '0')}/'
         '${tanggal.year}';
-  }
-
-  Future<void> pilihTanggal(bool pilihMulai) async {
-    final hasil = await showDatePicker(
-      context: context,
-      initialDate: pilihMulai ? tanggalMulai : tanggalSelesai,
-      firstDate: DateUtils.dateOnly(DateTime.now()),
-      lastDate: DateTime.now().add(
-        const Duration(days: 365),
-      ),
-    );
-
-    if (hasil == null || !mounted) return;
-
-    setState(() {
-      final tanggal = DateUtils.dateOnly(hasil);
-
-      if (pilihMulai) {
-        tanggalMulai = tanggal;
-
-        if (!tanggalSelesai.isAfter(tanggalMulai)) {
-          tanggalSelesai =
-              tanggalMulai.add(const Duration(days: 7));
-        }
-      } else if (tanggal.isAfter(tanggalMulai)) {
-        tanggalSelesai = tanggal;
-      }
-    });
-  }
-
-  Widget labelForm(String teks) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 7),
-      child: Text(
-        teks,
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: Color(0xFF475569),
-        ),
-      ),
-    );
-  }
-
-  Widget tanggalCard({
-    required String label,
-    required DateTime tanggal,
-    required VoidCallback onTap,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        labelForm(label),
-        InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(11),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 13,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border.all(
-                color: const Color(0xFFD1D5DB),
-              ),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  formatTanggal(tanggal),
-                  style: const TextStyle(fontSize: 13),
-                ),
-                const Icon(
-                  Icons.calendar_month,
-                  size: 18,
-                  color: Color(0xFF6B7280),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
   }
 
   Widget ringkasanDurasi() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(
-          color: const Color(0xFFE5E7EB),
-        ),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
         borderRadius: BorderRadius.circular(15),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Text(
+            'Periode penitipan',
+            style: TextStyle(
+              fontSize: 12,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(
+                Icons.calendar_month,
+                color: Color(0xFF1F7A5A),
+                size: 19,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${formatTanggal(tanggalMulai)} - ${formatTanggal(tanggalSelesai)}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 24),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Durasi dihitung otomatis',
+                'Durasi penitipan',
                 style: TextStyle(fontSize: 12),
               ),
               Text(
                 '$jumlahHari hari',
                 style: const TextStyle(
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
+                  color: Color(0xFF1F7A5A),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 9),
+          const SizedBox(height: 7),
           const Text(
-            'Durasi berasal dari selisih tanggal mulai dan tanggal selesai. '
-            'Tidak perlu memilih durasi manual.',
+            'Durasi dihitung otomatis berdasarkan tanggal yang telah dipilih pada halaman sebelumnya.',
             style: TextStyle(
               fontSize: 10,
               height: 1.5,
               color: Color(0xFF64748B),
             ),
-          ),
-          const SizedBox(height: 14),
-          const Divider(height: 1),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Ketersediaan',
-                style: TextStyle(fontSize: 12),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 9,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Text(
-                  'Perlu cek kapasitas',
-                  style: TextStyle(
-                    color: Color(0xFF166534),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 10,
-                  ),
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -238,27 +151,70 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
 
   Widget metodeSerahCard(String value, String teks) {
     final dipilih = metodeSerah == value;
+    final ambilSendiri = value == 'self';
 
-    return ChoiceChip(
-      label: Text(
-        teks,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: dipilih ? hijau : Colors.black,
-        ),
-      ),
-      selected: dipilih,
-      selectedColor: const Color(0xFFE6F4EE),
-      backgroundColor: Colors.white,
-      side: BorderSide(
-        color: dipilih ? hijau : const Color(0xFFD1D5DB),
-      ),
-      onSelected: (_) {
+    return InkWell(
+      onTap: () {
         setState(() {
           metodeSerah = value;
         });
       },
+      borderRadius: BorderRadius.circular(13),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: dipilih ? const Color(0xFFE6F4EE) : Colors.white,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: dipilih ? hijau : const Color(0xFFD1D5DB),
+            width: dipilih ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              ambilSendiri
+                  ? Icons.store_outlined
+                  : Icons.local_shipping_outlined,
+              color: hijau,
+              size: 25,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    teks,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    ambilSendiri
+                        ? 'Penyewa mengantarkan barang langsung ke lokasi penitipan.'
+                        : 'Barang dijemput kurir dari lokasi penjemputan penyewa.',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: Color(0xFF64748B),
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              dipilih
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_off,
+              color: dipilih ? hijau : Colors.grey,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -288,6 +244,14 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
 
     // Validasi lokasi jika menggunakan kurir
     if (metodeSerah == 'courier') {
+      if (widget.alamatPenjemputan.trim().isEmpty) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+      content: Text('Alamat penjemputan harus diisi.'),
+    ),
+  );
+  return;
+}
       if (widget.latitude == null ||
           widget.longitude == null) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -324,6 +288,7 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
           foto: widget.foto,
           namaTempat: widget.namaTempat,
           alamatTempat: widget.alamatTempat,
+          alamatPenjemputan: widget.alamatPenjemputan,
           ukuranSlot: widget.ukuran,
           hargaPerHari: widget.hargaPerHari,
           jumlah: int.tryParse(widget.jumlah) ?? 1,
@@ -365,7 +330,7 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
             ),
             SizedBox(height: 2),
             Text(
-              'Pilih Durasi',
+              'Durasi Penitipan',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
@@ -472,37 +437,22 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'Pilih tanggal penitipan',
+                            'Durasi Penitipan',
                             style: TextStyle(
                               fontSize: 21,
                               fontWeight: FontWeight.w800,
                               color: Color(0xFF111827),
                             ),
                           ),
-                          const SizedBox(height: 20),
-
-                          tanggalCard(
-                            label: 'Tanggal mulai',
-                            tanggal: tanggalMulai,
-                            onTap: () => pilihTanggal(true),
-                          ),
-
-                          const SizedBox(height: 15),
-
-                          tanggalCard(
-                            label: 'Tanggal selesai',
-                            tanggal: tanggalSelesai,
-                            onTap: () => pilihTanggal(false),
-                          ),
 
                           const SizedBox(height: 15),
 
                           ringkasanDurasi(),
 
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 24),
 
                           const Text(
-                            'Metode serah barang',
+                            'Metode Penyerahan Barang',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
@@ -510,27 +460,35 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
                             ),
                           ),
 
+                          const SizedBox(height: 6),
+
+                          const Text(
+                            'Pilih bagaimana barang akan diserahkan ke tempat penitipan.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+
+                          const SizedBox(height: 14),
+
+                          metodeSerahCard(
+                            'self',
+                            'Ambil/Antar Sendiri',
+                          ),
+
                           const SizedBox(height: 10),
 
-                          Wrap(
-                            spacing: 7,
-                            children: [
-                              metodeSerahCard(
-                                'self',
-                                'Antar sendiri (Rp0)',
-                              ),
-                              metodeSerahCard(
-                                'courier',
-                                'Pakai kurir',
-                              ),
-                            ],
+                          metodeSerahCard(
+                            'courier',
+                            'Jemput Barang',
                           ),
 
                           if (metodeSerah == 'courier') ...[
                             const SizedBox(height: 14),
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.all(13),
+                              padding: const EdgeInsets.all(14),
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 borderRadius: BorderRadius.circular(12),
@@ -538,18 +496,32 @@ class _PilihDurasiPageState extends State<PilihDurasiPage> {
                                   color: const Color(0xFFE5E7EB),
                                 ),
                               ),
-                              child: Text(
-                                widget.latitude != null &&
-                                        widget.longitude != null
-                                    ? 'Lokasi penjemputan sudah tersedia.'
-                                    : 'Lokasi GPS belum tersedia. '
-                                        'Kembali ke halaman barang untuk menentukan lokasi.',
-                                style: const TextStyle(fontSize: 12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Icon(
+                                    Icons.location_on_outlined,
+                                    color: Color(0xFF1F7A5A),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      widget.latitude != null &&
+                                              widget.longitude != null
+                                          ? 'Lokasi penjemputan sudah tersedia. Biaya penjemputan akan dihitung pada halaman estimasi.'
+                                          : 'Lokasi GPS belum tersedia. Silakan tentukan lokasi penjemputan terlebih dahulu.',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        height: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
 
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 20),
 
                           SizedBox(
                             width: double.infinity,

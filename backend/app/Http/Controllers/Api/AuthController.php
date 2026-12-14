@@ -23,7 +23,6 @@ class AuthController extends Controller
         ]);
 
         // Membuat akun pengguna baru
-        // Password otomatis di-hash oleh User model
         $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
@@ -46,6 +45,7 @@ class AuthController extends Controller
             ],
         ], 201);
     }
+
 
     // ==========================================
     // LOGIN PENGGUNA
@@ -94,6 +94,7 @@ class AuthController extends Controller
         ]);
     }
 
+
     // ==========================================
     // LOGOUT PENGGUNA
     // ==========================================
@@ -112,5 +113,66 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Logout berhasil.',
         ]);
+    }
+
+
+    // ==========================================
+    // MENGUBAH KATA SANDI PENGGUNA
+    // ==========================================
+
+    public function changePassword(Request $request)
+    {
+        // Validasi input
+        $validated = $request->validate([
+            'current_password' => 'required|string',
+            'new_password' => [
+                'required',
+                'string',
+                'min:8',
+                'confirmed',
+                'different:current_password',
+            ],
+        ], [
+            'current_password.required' =>
+                'Kata sandi saat ini wajib diisi.',
+
+            'new_password.required' =>
+                'Kata sandi baru wajib diisi.',
+
+            'new_password.min' =>
+                'Kata sandi baru minimal 8 karakter.',
+
+            'new_password.confirmed' =>
+                'Konfirmasi kata sandi baru tidak cocok.',
+
+            'new_password.different' =>
+                'Kata sandi baru harus berbeda dari kata sandi lama.',
+        ]);
+
+        // Mengambil pengguna yang sedang login
+        $user = $request->user();
+
+        // Memeriksa kata sandi lama
+        if (!Hash::check(
+            $validated['current_password'],
+            $user->password
+        )) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kata sandi saat ini tidak sesuai.',
+            ], 422);
+        }
+
+        // Mengubah kata sandi dengan hashing
+        $user->password = Hash::make(
+            $validated['new_password']
+        );
+
+        $user->save();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Kata sandi berhasil diperbarui.',
+        ], 200);
     }
 }

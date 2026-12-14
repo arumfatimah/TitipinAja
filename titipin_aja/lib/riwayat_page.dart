@@ -54,7 +54,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
   }
 
   String statusTitipan(dynamic status) {
-    final value = status?.toString().toLowerCase() ?? '';
+    final value = status?.toString().trim().toLowerCase() ?? '';
 
     switch (value) {
       case 'pending':
@@ -63,6 +63,9 @@ class _RiwayatPageState extends State<RiwayatPage> {
         return 'Disetujui';
       case 'paid':
         return 'Dibayar';
+      case 'checked_in':
+        return 'Sedang Dititipkan';
+      case 'checked_out':
       case 'completed':
       case 'complete':
       case 'selesai':
@@ -79,12 +82,13 @@ class _RiwayatPageState extends State<RiwayatPage> {
   }
 
   bool cocokFilter(dynamic item) {
-    final status = item['status']?.toString().toLowerCase() ?? '';
+    final status = item['status']?.toString().trim().toLowerCase() ?? '';
 
     if (filterAktif == 'Semua') return true;
 
     if (filterAktif == 'Selesai') {
       return [
+        'checked_out',
         'completed',
         'complete',
         'selesai',
@@ -122,6 +126,7 @@ class _RiwayatPageState extends State<RiwayatPage> {
   Color warnaStatus(String status) {
     switch (status.toLowerCase()) {
       case 'selesai':
+      case 'sedang dititipkan':
         return Colors.green;
       case 'dibatalkan':
       case 'ditolak':

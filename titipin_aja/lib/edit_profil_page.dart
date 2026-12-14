@@ -1,7 +1,10 @@
 
-import 'package:flutter/material.dart';
-import 'api_service.dart';
+import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import 'api_service.dart';
 
 class EditProfilPage extends StatefulWidget {
   const EditProfilPage({super.key});
@@ -16,13 +19,47 @@ class _EditProfilPageState extends State<EditProfilPage> {
   static const Color backgroundColor = Color(0xFFF3F4F6);
 
   final _formKey = GlobalKey<FormState>();
+  final ImagePicker _picker = ImagePicker();
 
   late final TextEditingController namaController;
   late final TextEditingController emailController;
   late final TextEditingController teleponController;
   late final TextEditingController alamatController;
 
+  XFile? fotoProfil;
+  Uint8List? fotoPreview;
+
   bool isLoading = false;
+
+  // ==========================================
+  // URL FOTO PROFIL DARI SERVER
+  // ==========================================
+
+  String? get fotoProfilUrl {
+    final path =
+        ApiService.user?['profile_photo_path']?.toString();
+
+    if (path == null || path.isEmpty) {
+      return null;
+    }
+
+    if (path.startsWith('http://') ||
+        path.startsWith('https://')) {
+      return path;
+    }
+
+    final serverUrl =
+        ApiService.baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+
+    final cleanPath =
+        path.startsWith('/') ? path.substring(1) : path;
+
+    return '$serverUrl/storage/$cleanPath';
+  }
+
+  // ==========================================
+  // INIT STATE
+  // ==========================================
 
   @override
   void initState() {
@@ -56,6 +93,66 @@ class _EditProfilPageState extends State<EditProfilPage> {
     super.dispose();
   }
 
+  // ==========================================
+  // MEMILIH FOTO PROFIL
+  // ==========================================
+
+  Future<void> pilihFotoProfil() async {
+    try {
+      final XFile? hasil = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+        maxWidth: 1200,
+      );
+
+      if (hasil == null) return;
+
+      final bytes = await hasil.readAsBytes();
+
+      if (bytes.length > 5 * 1024 * 1024) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Ukuran foto maksimal 5 MB.'),
+          ),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        fotoProfil = hasil;
+        fotoPreview = bytes;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal memilih foto: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  // ==========================================
+  // MEMBATALKAN FOTO BARU
+  // ==========================================
+
+  void batalkanFotoBaru() {
+    setState(() {
+      fotoProfil = null;
+      fotoPreview = null;
+    });
+  }
+
+  // ==========================================
+  // MENYIMPAN PERUBAHAN PROFIL
+  // ==========================================
+
   Future<void> simpanPerubahan() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -71,6 +168,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
         email: emailController.text.trim(),
         phone: teleponController.text.trim(),
         address: alamatController.text.trim(),
+        photo: fotoProfil,
       );
 
       if (!mounted) return;
@@ -88,7 +186,9 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Gagal memperbarui profil: $e'),
+          content: Text(
+            'Gagal memperbarui profil: $e',
+          ),
           backgroundColor: Colors.red,
         ),
       );
@@ -100,6 +200,165 @@ class _EditProfilPageState extends State<EditProfilPage> {
       }
     }
   }
+
+  // ==========================================
+  // TAMPILAN FOTO PROFIL
+  // ==========================================
+
+  Widget tampilanFotoProfil() {
+    final url = fotoProfilUrl;
+
+    Widget gambar;
+
+    if (fotoPreview != null) {
+      gambar = Image.memory(
+        fotoPreview!,
+        width: 112,
+        height: 112,
+        fit: BoxFit.cover,
+      );
+    } else if (url != null) {
+      gambar = Image.network(
+        url,
+        key: ValueKey(url),
+        width: 112,
+        height: 112,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return const Icon(
+            Icons.person_outline,
+            size: 55,
+            color: primaryGreen,
+          );
+        },
+      );
+    } else {
+      gambar = const Icon(
+        Icons.person_outline,
+        size: 55,
+        color: primaryGreen,
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          Stack(
+            children: [
+              Container(
+                width: 120,
+                height: 120,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFFFFF3CD),
+                  border: Border.all(
+                    color: primaryGreen,
+                    width: 2,
+                  ),
+                ),
+                child: ClipOval(
+                  child: SizedBox.expand(
+                    child: FittedBox(
+                      fit: BoxFit.cover,
+                      child: SizedBox(
+                        width: 112,
+                        height: 112,
+                        child: gambar,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: primaryGreen,
+                    shape: BoxShape.circle,
+                  ),
+                  child: IconButton(
+                    onPressed:
+                        isLoading ? null : pilihFotoProfil,
+                    icon: const Icon(
+                      Icons.camera_alt,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                    tooltip: 'Ganti foto profil',
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+
+          const Text(
+            'Foto Profil',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+
+          const SizedBox(height: 5),
+
+          const Text(
+            'Tambahkan foto agar akunmu lebih personal.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.grey,
+              fontSize: 12,
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          OutlinedButton.icon(
+            onPressed:
+                isLoading ? null : pilihFotoProfil,
+            icon: const Icon(Icons.image_outlined),
+            label: Text(
+              fotoPreview == null
+                  ? 'Pilih Foto'
+                  : 'Ganti Foto',
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: primaryGreen,
+              side: const BorderSide(
+                color: primaryGreen,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+
+          if (fotoProfil != null)
+            TextButton(
+              onPressed:
+                  isLoading ? null : batalkanFotoBaru,
+              child: const Text(
+                'Batalkan pilihan foto',
+                style: TextStyle(color: Colors.red),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // INPUT FIELD
+  // ==========================================
 
   Widget inputField({
     required String label,
@@ -120,12 +379,15 @@ class _EditProfilPageState extends State<EditProfilPage> {
             fontSize: 14,
           ),
         ),
+
         const SizedBox(height: 9),
+
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
           maxLines: maxLines,
           validator: validator,
+          enabled: !isLoading,
           decoration: InputDecoration(
             hintText: hint,
             prefixIcon: Icon(
@@ -167,10 +429,15 @@ class _EditProfilPageState extends State<EditProfilPage> {
     );
   }
 
+  // ==========================================
+  // BUILD
+  // ==========================================
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
+
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
@@ -185,11 +452,18 @@ class _EditProfilPageState extends State<EditProfilPage> {
           ),
         ),
       ),
+
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            // FOTO PROFIL
+            tampilanFotoProfil(),
+
+            const SizedBox(height: 18),
+
+            // INFORMASI PRIBADI
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -207,7 +481,9 @@ class _EditProfilPageState extends State<EditProfilPage> {
                       size: 30,
                     ),
                   ),
+
                   const SizedBox(width: 14),
+
                   const Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -219,7 +495,9 @@ class _EditProfilPageState extends State<EditProfilPage> {
                             fontSize: 16,
                           ),
                         ),
+
                         SizedBox(height: 5),
+
                         Text(
                           'Perbarui informasi akun TitipinAja kamu.',
                           style: TextStyle(
@@ -236,13 +514,15 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
             const SizedBox(height: 24),
 
+            // NAMA
             inputField(
               label: 'Nama Lengkap',
               hint: 'Masukkan nama lengkap',
               icon: Icons.person_outline,
               controller: namaController,
               validator: (value) {
-                if (value == null || value.trim().isEmpty) {
+                if (value == null ||
+                    value.trim().isEmpty) {
                   return 'Nama lengkap wajib diisi';
                 }
                 return null;
@@ -251,6 +531,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
             const SizedBox(height: 18),
 
+            // EMAIL
             inputField(
               label: 'Email',
               hint: 'Masukkan alamat email',
@@ -258,7 +539,8 @@ class _EditProfilPageState extends State<EditProfilPage> {
               controller: emailController,
               keyboardType: TextInputType.emailAddress,
               validator: (value) {
-                if (value == null || value.trim().isEmpty) {
+                if (value == null ||
+                    value.trim().isEmpty) {
                   return 'Email wajib diisi';
                 }
 
@@ -274,6 +556,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
             const SizedBox(height: 18),
 
+            // TELEPON
             inputField(
               label: 'Nomor Telepon',
               hint: 'Contoh: 081234567890',
@@ -284,6 +567,7 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
             const SizedBox(height: 18),
 
+            // ALAMAT
             inputField(
               label: 'Alamat',
               hint: 'Masukkan alamat lengkap',
@@ -294,10 +578,12 @@ class _EditProfilPageState extends State<EditProfilPage> {
 
             const SizedBox(height: 30),
 
+            // SIMPAN
             SizedBox(
               height: 53,
               child: ElevatedButton(
-                onPressed: isLoading ? null : simpanPerubahan,
+                onPressed:
+                    isLoading ? null : simpanPerubahan,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: primaryGreen,
                   foregroundColor: Colors.white,
